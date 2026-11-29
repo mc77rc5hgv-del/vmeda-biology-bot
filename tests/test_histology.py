@@ -264,7 +264,7 @@ async def main():
     locked_text, locked_kb = cb3.message.edits[0]
     check_html(locked_text)
     assert "Пробный доступ закончился" in locked_text
-    assert any("449 ₽" in t for t in kb_texts(locked_kb))
+    assert any("449 ⭐" in t for t in kb_texts(locked_kb))
     assert any("Пригласить однокурсников" in t for t in kb_texts(locked_kb))
     print("exhausted trial + no referrals/subscription -> locked screen: OK")
     tb.stats["exam_trial_access"].pop(str(non_admin), None)

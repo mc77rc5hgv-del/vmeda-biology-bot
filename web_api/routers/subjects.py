@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from .. import content, schemas, search, static_content, attempt_tokens
-from services.content_access import EXAM_TRIAL_CLOSED, can_visit
+from services.content_access import ANATOMY_MAINTENANCE_NOTICE, EXAM_TRIAL_CLOSED, anatomy_maintenance_active, can_visit
 from services.anatomy_feedback import get_anatomy_answer_feedback
 from ..deps import get_current_user_id, get_fresh_bot_module, require_anatomy_test_access
 
@@ -461,6 +461,8 @@ def answer_anatomy_exam_question(
 
 
 def _anatomy_maintenance_locked_reason(tb, user_id: int) -> str | None:
+    if anatomy_maintenance_active(tb, user_id):
+        return ANATOMY_MAINTENANCE_NOTICE
     if public_launch() or promo_active(tb):
         return None
     if tb.anatomy_maintenance_mode_enabled() and not (tb.is_admin_or_assistant(user_id) or full_content_access(tb, user_id)):
@@ -474,17 +476,17 @@ def _anatomy_maintenance_locked_reason(tb, user_id: int) -> str | None:
 
 
 def _anatomy_module_locked_reason(tb, user_id: int, module_key: str) -> str | None:
-    if subscription_required(tb, user_id, "anatomy"):
-        return "Этот раздел анатомии доступен по соответствующей подписке."
     maintenance_reason = _anatomy_maintenance_locked_reason(tb, user_id)
     if maintenance_reason is not None:
         return maintenance_reason
+    if subscription_required(tb, user_id, "anatomy"):
+        return "Этот раздел анатомии доступен по соответствующей подписке."
     if full_content_access(tb, user_id) or tb.anatomy_section_access_ok(user_id, module_key):
         return None
     cheapest = tb.cheapest_anatomy_tier()
     return (
         f"Этот раздел анатомии доступен по подписке от «{cheapest['short']}» "
-        f"({cheapest['price_rub']}₽ / {cheapest['price_stars']}⭐)."
+        f"({cheapest['price_stars']} Stars)."
     )
 
 
@@ -571,7 +573,7 @@ def _biology_locked_reason(tb, user_id: int) -> str | None:
     cheapest = tb.cheapest_gated3_tier()
     return (
         f"Биология открывается подпиской от «{cheapest['short']}» "
-        f"({cheapest['price_rub']}₽ / {cheapest['price_stars']}⭐) или двумя рефералами в этом месяце."
+        f"({cheapest['price_stars']} Stars) или двумя рефералами в этом месяце."
     )
 
 
@@ -607,7 +609,7 @@ def _chemistry_locked_reason(tb, user_id: int) -> str | None:
     cheapest = tb.cheapest_gated3_tier()
     return (
         f"Химия открывается подпиской от «{cheapest['short']}» "
-        f"({cheapest['price_rub']}₽ / {cheapest['price_stars']}⭐) или двумя рефералами в этом месяце."
+        f"({cheapest['price_stars']} Stars) или двумя рефералами в этом месяце."
     )
 
 
@@ -665,7 +667,7 @@ def _physics_locked_reason(tb, user_id: int) -> str | None:
     cheapest = tb.cheapest_gated3_tier()
     return (
         f"Физика открывается подпиской от «{cheapest['short']}» "
-        f"({cheapest['price_rub']}₽ / {cheapest['price_stars']}⭐) или двумя рефералами в этом месяце."
+        f"({cheapest['price_stars']} Stars) или двумя рефералами в этом месяце."
     )
 
 

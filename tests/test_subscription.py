@@ -68,6 +68,7 @@ class FakeSuccessfulPayment:
             telegram_payment_charge_id = f"fake_charge_{_fake_charge_id_counter[0]}"
         self.telegram_payment_charge_id = telegram_payment_charge_id
         self.provider_payment_charge_id = ""
+        self.currency = "XTR"
 
 # Тарифы 1-11 (старая линейка) — ВСЕ сняты с продажи после введения новой линейки 20-28, но их
 # условия (цена/срок/права) не меняются задним числом, и записи, уже выданные по ним, продолжают
@@ -202,20 +203,20 @@ async def check_sbp_bot_routes():
     before = copy.deepcopy(tb.stats)
     with patch.object(tb, '_billing_runtime', fake, create=True):
         data = kb_data(tb.get_sub_tier_keyboard(21))
-        assert 'buy_sub_sbp:21' in data and 'buy_sub_stars:21' in data and 'buy_sub_rubles:21' in data
+        assert 'buy_sub_stars:21' in data and not any((item or '').startswith(('buy_sub_sbp:', 'buy_sub_rubles:')) for item in data)
         data = kb_data(tb.get_sub_subject_keyboard(20, 'biology'))
-        assert 'buy_sub_sbp:20:biology' in data and 'buy_sub_rubles_subj:20:biology' in data
+        assert 'buy_sub_stars_subj:20:biology' in data and not any((item or '').startswith(('buy_sub_sbp:', 'buy_sub_rubles_subj:')) for item in data)
         cb = FakeCB('buy_sub_sbp:21', uid=uid); cb.id = 'fake-callback-123'
         await tb.cb_buy_sub_sbp(cb)
-        assert fake.checkout.call_args.args == (uid, 21, None, 'bot_fake-callback-123', 'bot')
-        assert 'check_sbp:' + row['id'] in kb_data(cb.message.answers[0][1])
+        fake.checkout.assert_not_awaited()
+        assert cb._answers[0][1] is True and 'Stars' in cb._answers[0][0]
         await tb.cb_check_sbp(FakeCB('check_sbp:' + row['id'], uid=uid + 1))
         fake.check.assert_not_awaited()
         cb = FakeCB('check_sbp:' + row['id'], uid=uid)
         await tb.cb_check_sbp(cb)
         assert 'активирована' in cb.message.answers[0][0]
     assert tb.stats == before
-    print('SBP bot: automatic checkout, owner isolation, preserved Stars/card routes and unchanged stats: OK')
+    print('SBP bot: old invoices and owner isolation without new bank or card checkout: OK')
 
 
 async def main():
@@ -587,7 +588,7 @@ async def main():
         tier_kb = tb.get_sub_tier_keyboard(tier_id)
         tt = kb_texts(tier_kb)
         assert any("Оплатить" in t and "звёзд" in t for t in tt)
-        assert any("Оплатить" in t and "₽" in t for t in tt)
+        assert all("₽" not in t for t in tt)
     print("non-subject-choice active tiers offer direct payment buttons: OK")
 
     # 13b. The winter plan offers a longer second-year plan. Other tiers keep their price order.
@@ -700,8 +701,8 @@ async def main():
 
     cb4 = FakeCB("buy_sub_rubles:22", uid=non_admin)
     await tb.cb_buy_sub_rubles(cb4)
-    assert cb4.message.edits and "249" in cb4.message.edits[0][0]
-    print("cb_buy_sub_rubles renders payment instructions: OK")
+    assert not cb4.message.edits and "Stars" in cb4._answers[0][0]
+    print("Legacy card button explains Stars without creating a payment request: OK")
 
     # 15b. Subject-choice purchase flow end-to-end (rubles), now on new tier 20
     cb_subj = FakeCB("sub_subject:20:biology", uid=non_admin)
@@ -710,7 +711,7 @@ async def main():
     assert "Зачёркнутая цена" not in cb_subj.message.edits[0][0]
     subj_kb_data = kb_data(cb_subj.message.edits[0][1])
     assert "buy_sub_stars_subj:20:biology" in subj_kb_data
-    assert "buy_sub_rubles_subj:20:biology" in subj_kb_data
+    assert "buy_sub_rubles_subj:20:biology" not in subj_kb_data
 
     cb_subj_bad = FakeCB("sub_subject:20:latin", uid=non_admin)
     await tb.cb_sub_subject(cb_subj_bad)
@@ -718,10 +719,7 @@ async def main():
 
     cb_rub_subj = FakeCB("buy_sub_rubles_subj:20:biology", uid=non_admin)
     await tb.cb_buy_sub_rubles_subj(cb_rub_subj)
-    assert cb_rub_subj.message.edits
-    rub_subj_text = cb_rub_subj.message.edits[0][0]
-    assert "Биологии" in rub_subj_text
-    print("subject-choice purchase flow (rubles) renders subject-specific screens: OK")
+    assert not cb_rub_subj.message.edits and "Stars" in cb_rub_subj._answers[0][0]
 
     # 16. Stars purchase flow: send_invoice captured, payload encodes tier (and subject, if any)
     orig_send_invoice = tb.bot.send_invoice
@@ -736,14 +734,17 @@ async def main():
     call = invoice_calls[-1]
     assert call["currency"] == "XTR"
     assert call["prices"][0].amount == tb.SUBSCRIPTION_TIERS[28]["price_stars"]
-    assert call["payload"].startswith(f"sub_stars_28_-_{non_admin}_")
+    from web_api.subscriptions import parse_payload
+    signed = parse_payload(tb, call["payload"])
+    assert (signed["tier_id"], signed["user_id"], signed["source"]) == (28, non_admin, "bot")
     print("buy_sub_stars sends correct XTR invoice: OK")
 
     cb5b = FakeCB("buy_sub_stars_subj:20:chemistry", uid=non_admin)
     await tb.cb_buy_sub_stars_subj(cb5b)
     call = invoice_calls[-1]
-    assert call["payload"].startswith(f"sub_stars_20_chemistry_{non_admin}_")
-    assert "Химии" in call["title"]
+    signed = parse_payload(tb, call["payload"])
+    assert (signed["tier_id"], signed["subject"], signed["user_id"]) == (20, "chemistry", non_admin)
+    assert "Химия" in call["description"]
     print("buy_sub_stars_subj encodes the chosen subject into the invoice payload: OK")
 
     # 17. successful_payment for a subscription payload grants the tier and does NOT touch donations
@@ -756,7 +757,7 @@ async def main():
     tb.bot.send_message = fake_send_message
 
     msg = FakeMsg(from_user=FakeUser(non_admin))
-    msg.successful_payment = FakeSuccessfulPayment(28, f"sub_stars_27_-_{non_admin}_{int(time.time())}")
+    msg.successful_payment = FakeSuccessfulPayment(tb.SUBSCRIPTION_TIERS[27]["price_stars"], f"sub_stars_27_-_{non_admin}_{int(time.time())}")
     await tb.handle_successful_payment(msg)
     assert tb.anatomy_access_ok(non_admin)
     assert tb.get_subscription(non_admin)["tier"] == 27
@@ -829,6 +830,8 @@ async def main():
             self.invoice_payload = invoice_payload
             self.total_amount = total_amount
             self.from_user = FakeUser(non_admin)
+            self.currency = "XTR"
+            self.id = "legacy-test"
             self.calls = []
         async def answer(self, ok, error_message=None):
             self.calls.append((ok, error_message))
@@ -857,6 +860,29 @@ async def main():
     await tb.handle_pre_checkout(pc_discount)
     assert pc_discount.calls == [(True, None)]
     print("18g. pre_checkout_query accepts the discounted price too: OK")
+
+    # The old Stars and bank-transfer buttons cannot replace an already paid broader plan.
+    tb.grant_subscription(non_admin, 28, "rubles", 3899, persist=False)
+    from copy import deepcopy
+    paid_access = deepcopy(tb.get_subscription(non_admin))
+    cheap_legacy = f"sub_stars_21_-_{non_admin}_{int(time.time())}"
+    legacy_checkout = FakePreCheckout(cheap_legacy, 129)
+    await tb.handle_pre_checkout(legacy_checkout)
+    assert legacy_checkout.calls[0][0] is False
+    old_paid = FakeMsg(from_user=FakeUser(non_admin))
+    old_paid.successful_payment = FakeSuccessfulPayment(129, cheap_legacy)
+    await tb.handle_successful_payment(old_paid)
+    receipt = tb.stats["processed_payment_charge_ids"][old_paid.successful_payment.telegram_payment_charge_id]
+    assert receipt["status"] == "review" and tb.get_subscription(non_admin) == paid_access
+    legacy_transfer = FakeCB(f"admin_confirm_sub:21:{non_admin}:-:129", uid=ADMIN_ID)
+    await tb.cb_admin_confirm_sub(legacy_transfer)
+    assert legacy_transfer._answers[0][1] and tb.get_subscription(non_admin) == paid_access
+    tb.stats["subscriptions"].pop(str(non_admin))
+    support = FakeMsg(from_user=FakeUser(non_admin))
+    await tb.cmd_paysupport(support)
+    assert support.answers[0][1].inline_keyboard[0][0].url == "https://t.me/vmeda_helper"
+    print("Legacy payment channels preserve the paid plan, and /paysupport opens support: OK")
+
 
     # 18h. pre_checkout_query: a non-subscription (donation) payload passes through untouched
     pc_donate = FakePreCheckout(f"donate_stars_20_{non_admin}_{int(time.time())}", 20)
@@ -1124,18 +1150,11 @@ async def main():
         admin_sent.append((chat_id, text, kwargs.get("reply_markup")))
     tb.bot.send_message = fake_send_message5
 
-    cb_rub = FakeCB("buy_sub_rubles:22", uid=confirm_uid)
-    await tb.cb_buy_sub_rubles(cb_rub)
-    assert cb_rub.message.edits, "buyer still sees the @vmeda_helper deep-link screen"
-    admin_requests = [(c, t, k) for c, t, k in admin_sent if c in tb.ADMIN_IDS]
-    assert len(admin_requests) == len(tb.ADMIN_IDS), "every admin should get a confirm request"
-    req_chat, req_text, req_kb = admin_requests[0]
-    check_html(req_text)
-    assert "249" in req_text and "подтверждение оплаты" in req_text
-    assert req_kb is not None
-    confirm_cb_data = req_kb.inline_keyboard[0][0].callback_data
+    await tb.cb_buy_sub_rubles(FakeCB("buy_sub_rubles:22", uid=confirm_uid))
+    assert not admin_sent
+    historical_keyboard = tb.get_admin_payment_confirm_keyboard(22, confirm_uid)
+    confirm_cb_data = historical_keyboard.inline_keyboard[0][0].callback_data
     assert confirm_cb_data == f"admin_confirm_sub:22:{confirm_uid}:-:249"
-    print("buy_sub_rubles pings every admin with a one-tap confirm request: OK")
 
     admin_sent.clear()
     cb_confirm = FakeCB(confirm_cb_data, uid=ADMIN_ID)
@@ -1170,10 +1189,7 @@ async def main():
     tb.stats["subscriptions"].pop(str(reject_uid), None)
     tb.stats["user_username"][str(reject_uid)] = "ignoredbuyer"
     admin_sent.clear()
-    cb_rub2 = FakeCB("buy_sub_rubles:22", uid=reject_uid)
-    await tb.cb_buy_sub_rubles(cb_rub2)
-    admin_requests2 = [(c, t, k) for c, t, k in admin_sent if c in tb.ADMIN_IDS]
-    req_kb2 = admin_requests2[0][2]
+    req_kb2 = tb.get_admin_payment_confirm_keyboard(22, reject_uid)
     assert len(req_kb2.inline_keyboard) == 2, "confirm and reject should each be on their own row"
     confirm_data2 = req_kb2.inline_keyboard[0][0].callback_data
     reject_data2 = req_kb2.inline_keyboard[1][0].callback_data
@@ -1244,9 +1260,9 @@ async def main():
     tb.anatomy_handlers.ANATOMY_MAINTENANCE_MODE = False
     try:
         menu_no_sub = tb.get_main_menu(user_id=non_admin)
-        cheapest_price = tb.cheapest_active_tier()["price_rub"]
+        cheapest_price = tb.cheapest_active_tier()["price_stars"]
         sub_buttons = [b for row in menu_no_sub.inline_keyboard for b in row if b.callback_data == "subscription_menu"]
-        assert [b.text for b in sub_buttons] == [f"💎 Подписка от {cheapest_price}₽ — без рефералов"]
+        assert [b.text for b in sub_buttons] == [f"💎 Подписка от {cheapest_price}⭐ — без рефералов"]
         assert sub_buttons[0].style == "success", "subscription CTA is the menu's green button"
         assert tb._anatomy_menu_label(non_admin) == "🔥🦴 Анатомия"
         assert tb._histology_menu_label(non_admin) == "🔬 Гистология · можно попробовать"
@@ -1293,7 +1309,7 @@ async def main():
     assert "учебные схемы" in hist_locked_text
     assert "сверено с преподавателями" not in hist_locked_text
     assert str(tb.cheapest_histology_tier()["price_rub"]) in hist_locked_text
-    assert any("449 ₽" in t for t in kb_texts(hist_locked_kb))
+    assert any("449 ⭐" in t for t in kb_texts(hist_locked_kb))
     tb.stats["histology_temp_access"].pop(str(non_admin), None)
     tb.stats["histology_warnings"].pop(str(non_admin), None)
 
@@ -1341,7 +1357,7 @@ async def main():
     for cfg in tb.ACTIVE_SUBSCRIPTION_TIERS.values():
         if cfg.get("anatomy"):
             assert cfg["title"] in section_locked_text
-    assert any("449 ₽" in t for t in kb_texts(section_locked_kb))
+    assert any("449 ⭐" in t for t in kb_texts(section_locked_kb))
     assert "study_trial:anatomy" in kb_data(section_locked_kb)
     print("locked section screen lists all anatomy-granting tiers dynamically: OK")
 
@@ -1479,7 +1495,7 @@ async def main():
         assert str(expected_rub) in disc_text and str(cfg_t["price_rub"]) in disc_text
         disc_data = kb_data(disc_kb)
         assert f"buy_sub_stars_discount:{t}" in disc_data
-        assert f"buy_sub_rubles_discount:{t}" in disc_data
+        assert f"buy_sub_rubles_discount:{t}" not in disc_data
     print("sub_discount screen shows correct 10%-off price for tiers 21 and 26: OK")
 
     # subject-choice tiers aren't supported by the discount flow (guarded, not silently wrong)
@@ -1511,15 +1527,10 @@ async def main():
     tb.bot.send_message = fake_send_message_disc
     cb_disc_rub = FakeCB("buy_sub_rubles_discount:21", uid=disc_rub_uid)
     await tb.cb_buy_sub_rubles_discount(cb_disc_rub)
-    disc_rub_text, _ = cb_disc_rub.message.edits[-1]
-    check_html(disc_rub_text)
+    assert not cb_disc_rub.message.edits and not disc_admin_sent
     expected_disc21 = tb.discount_price(tb.SUBSCRIPTION_TIERS[21]["price_rub"])
-    assert str(expected_disc21) in disc_rub_text
-    admin_disc_reqs = [(c, t, k) for c, t, k in disc_admin_sent if c in tb.ADMIN_IDS]
-    assert admin_disc_reqs, "admin should be notified of the discounted rubles request"
-    disc_req_text = admin_disc_reqs[0][1]
-    assert str(expected_disc21) in disc_req_text and "скидк" in disc_req_text.lower()
-    disc_confirm_data = admin_disc_reqs[0][2].inline_keyboard[0][0].callback_data
+    legacy_discount_keyboard = tb.get_admin_payment_confirm_keyboard(21, disc_rub_uid, price=expected_disc21)
+    disc_confirm_data = legacy_discount_keyboard.inline_keyboard[0][0].callback_data
     assert disc_confirm_data == f"admin_confirm_sub:21:{disc_rub_uid}:-:{expected_disc21}"
     disc_admin_sent.clear()
     cb_disc_confirm = FakeCB(disc_confirm_data, uid=ADMIN_ID)
@@ -1611,7 +1622,7 @@ async def main():
         assert [button.callback_data for button in buttons if button.callback_data.startswith("sub_tier:")] == [
             "sub_tier:31", "sub_tier:32", "sub_tier:24", "sub_tier:26",
         ]
-        assert buttons[3].style == "success" and "1290₽" in buttons[3].text
+        assert buttons[3].style == "success" and "1290⭐" in buttons[3].text
         assert "225 запросов в месяц" in tb.get_sub_tier_text(26)
     finally:
         tb.time.time = orig_time_fn

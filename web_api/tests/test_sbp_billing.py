@@ -292,13 +292,14 @@ def test_owner_routes_user_isolation_price_validation_and_forged_callback(servic
     service.provider.fetch_payment = AsyncMock()
     client = TestClient(app)
     try:
-        assert client.get('/api/v1/subscriptions/catalog').json()['sbp_available'] is True
+        assert client.get('/api/v1/subscriptions/catalog').json()['sbp_available'] is False
         body = {'tier_id': 21, 'request_key': 'request-0001'}
         for extra in ({'amount_minor': 1}, {'user_id': 1}, {'tier_id': True}):
             assert client.post('/api/v1/subscriptions/sbp', json={**body, **extra}).status_code == 422
         result = client.post('/api/v1/subscriptions/sbp', json=body)
-        assert result.status_code == 200, result.text
-        row = service.ledger.get(result.json()['payment_id'])
+        assert result.status_code == 410 and 'url' not in result.json()
+        service.provider.create_checkout.assert_not_awaited()
+        row = asyncio.run(service.checkout(777123, 21, None, 'legacy-order', 'miniapp'))
         service.provider.fetch_payment.return_value = paid(row, status=PaymentStatus.PENDING)
         url = '/api/v1/subscriptions/codeepay/webhook/' + 'a' * 48
         assert client.post(url, json={'order_id': row['provider_id'], 'amount': row['amount_minor'], 'status': 'paid'}).status_code == 200
@@ -306,7 +307,7 @@ def test_owner_routes_user_isolation_price_validation_and_forged_callback(servic
         assert client.post(url.replace('a' * 48, 'wrong'), json={'order_id': row['provider_id']}).status_code == 404
         assert client.get('/api/v1/subscriptions/admin/sbp').status_code == 403
         history = client.get('/api/v1/subscriptions/history').json()['payments']
-        assert len(history) == 1 and 'proof' not in history[0] and 'username' not in history[0]
+        assert len(history) == 1 and history[0]['url'] is None and 'proof' not in history[0] and 'username' not in history[0]
         app.dependency_overrides[get_current_user_id] = lambda: 777124
         assert client.get('/api/v1/subscriptions/payments/' + row['id']).status_code == 404
         assert client.get('/api/v1/subscriptions/history').json()['payments'] == []

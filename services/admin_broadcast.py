@@ -1,14 +1,21 @@
 """Administrator-only media drafts. Nothing is sent to users before confirmation."""
 import asyncio
+import json
 import re
 import secrets
 from dataclasses import dataclass, replace
+from datetime import datetime
 from html import unescape
 from urllib.parse import urlsplit
 
-from aiogram.exceptions import TelegramRetryAfter
+from aiogram.exceptions import (
+    TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
+    TelegramRetryAfter, TelegramServerError,
+)
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+from services.broadcast_journal import Journal
 
 
 @dataclass
@@ -92,38 +99,56 @@ def build_draft(messages, override=None):
     return Draft(secrets.token_hex(8), text, media)
 
 
-async def _preset_request(method, *args, **kwargs):
-    # Retry just the throttled stage, never an already delivered photo album.
+async def _send_stage(method, args, kwargs):
     try:
         return await method(*args, **kwargs)
     except TelegramRetryAfter as exc:
         await asyncio.sleep(exc.retry_after + 0.1)
-        try:
-            return await method(*args, **kwargs)
-        except TelegramRetryAfter as retry:
-            raise RuntimeError('Preset rate limit persists; no album replay') from retry
+        return await method(*args, **kwargs)
+
+
+def delivery_stages(bot, chat_id, draft):
+    separate_text = bool(draft.media and (draft.text or (len(draft.media) > 1 and draft.reply_markup)))
+    if len(draft.media) > 1:
+        yield bot.send_media_group, (chat_id,), {'media': draft.media}
+    elif draft.media:
+        item = draft.media[0]
+        method = bot.send_photo if isinstance(item, InputMediaPhoto) else bot.send_video
+        kwargs = {'caption': item.caption, 'parse_mode': 'HTML'}
+        if draft.reply_markup and not separate_text:
+            kwargs['reply_markup'] = draft.reply_markup
+        yield method, (chat_id, item.media), kwargs
+    if separate_text or not draft.media:
+        kwargs = {'parse_mode': 'HTML'}
+        if draft.reply_markup:
+            kwargs.update(reply_markup=draft.reply_markup, link_preview_options={'is_disabled': True})
+        yield bot.send_message, (chat_id, draft.text or 'Открыть ссылки'), kwargs
 
 
 async def deliver(bot, chat_id, draft):
-    separate_text = bool(draft.media and (draft.text or (len(draft.media) > 1 and draft.reply_markup)))
-    request = _preset_request if separate_text else _direct_request
     messages = []
-    if len(draft.media) > 1:
-        messages = await request(bot.send_media_group, chat_id, media=draft.media)
-    elif draft.media:
-        item = draft.media[0]
-        send_media = bot.send_photo if isinstance(item, InputMediaPhoto) else bot.send_video
-        kwargs = {'reply_markup': draft.reply_markup} if draft.reply_markup and not separate_text else {}
-        messages = [await request(send_media, chat_id, item.media, caption=item.caption, parse_mode='HTML', **kwargs)]
-    if separate_text or not draft.media:
-        kwargs = {'reply_markup': draft.reply_markup, 'disable_web_page_preview': True} if draft.reply_markup else {}
-        method = _preset_request if separate_text or draft.reply_markup else _direct_request
-        await method(bot.send_message, chat_id, draft.text or 'Открыть ссылки', parse_mode='HTML', **kwargs)
+    for stage, (method, args, kwargs) in enumerate(delivery_stages(bot, chat_id, draft)):
+        sent = await _send_stage(method, args, kwargs)
+        if stage == 0 and draft.media:
+            messages = sent if len(draft.media) > 1 else [sent]
     return messages
 
 
-async def _direct_request(method, *args, **kwargs):
-    return await method(*args, **kwargs)
+def pack_draft(draft):
+    return json.dumps({
+        'text': draft.text,
+        'media': [dict(item.model_dump(mode='json', exclude_unset=True), type=item.type) for item in draft.media],
+        'reply_markup': draft.reply_markup.model_dump(mode='json', exclude_unset=True) if draft.reply_markup else None,
+        'allow_payment_admin': draft.allow_payment_admin,
+    }, ensure_ascii=False)
+
+
+def unpack_draft(token, data):
+    data = json.loads(data)
+    media_types = {'photo': InputMediaPhoto, 'video': InputMediaVideo}
+    media = [media_types[item['type']].model_validate(item) for item in data['media']]
+    markup = InlineKeyboardMarkup.model_validate(data['reply_markup']) if data['reply_markup'] else None
+    return Draft(token, data['text'], media, markup, data['allow_payment_admin'])
 
 
 async def preview(tb, message, messages, override=None):
@@ -369,32 +394,141 @@ async def receive(tb, message, *, command=False):
     return True
 
 
-async def send_all(tb, status, draft, recipients):
+def delivery_failure(exc):
+    message = exc.message.casefold()
+    if isinstance(exc, TelegramRetryAfter):
+        return 'temporary'
+    if isinstance(exc, TelegramForbiddenError):
+        if 'blocked by the user' in message:
+            return 'blocked'
+        if 'user is deactivated' in message:
+            return 'deactivated'
+    if isinstance(exc, (TelegramBadRequest, TelegramForbiddenError)) and (
+        'chat not found' in message or "can't initiate conversation" in message
+    ):
+        return 'unavailable'
+    if isinstance(exc, (TelegramNetworkError, TelegramServerError)):
+        return 'uncertain'
+    return 'rejected'
+
+
+def report(journal, token):
+    counts = journal.counts(token)
+    delivered = counts.get('sent', 0)
+    waiting = counts.get('pending', 0) + counts.get('in_flight', 0)
+    lines = [f'Доставлено: {delivered} из {sum(counts.values())}']
+    for state, label in (
+        ('blocked', 'Бот заблокирован пользователем'),
+        ('deactivated', 'Аккаунт деактивирован'),
+        ('unavailable', 'Личный чат недоступен'),
+        ('temporary', 'Лимит Telegram, можно повторить'),
+        ('uncertain', 'Telegram не подтвердил результат'),
+        ('rejected', 'Telegram отклонил сообщение'),
+    ):
+        if counts.get(state):
+            lines.append(f'{label}: {counts[state]}')
+    if waiting:
+        lines.append(f'В очереди: {waiting}')
+    return '\n'.join(lines), bool(waiting or counts.get('temporary'))
+
+
+def report_buttons(token, can_resume):
+    builder = InlineKeyboardBuilder()
+    if can_resume:
+        builder.button(text='Продолжить / повторить временные', callback_data='admin_broadcast_resume:' + token)
+    builder.button(text='Отчёты о рассылках', callback_data='admin_broadcast_reports')
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+async def send_all(tb, status, draft, journal, *, resume=False):
     global busy
-    sent = failed = 0
+    token = draft.token
+    heading = '✅ Проход по получателям завершён'
     try:
-        for user_id in recipients:
-            try:
+        for recipient in journal.recipients(token, resume=resume):
+            user_id, next_stage = recipient
+            stages = list(delivery_stages(tb.bot, user_id, draft))
+            for stage in range(next_stage, len(stages)):
+                journal.checkpoint(token, user_id, stage, 'in_flight')
+                method, args, kwargs = stages[stage]
                 try:
-                    await deliver(tb.bot, user_id, draft)
-                except TelegramRetryAfter as exc:
-                    await asyncio.sleep(exc.retry_after + 0.1)
-                    await deliver(tb.bot, user_id, draft)
-                sent += 1
-            except Exception:
-                failed += 1
+                    await _send_stage(method, args, kwargs)
+                except TelegramAPIError as exc:
+                    journal.checkpoint(token, user_id, stage, delivery_failure(exc))
+                    if isinstance(exc, TelegramRetryAfter):
+                        await asyncio.sleep(exc.retry_after + 0.1)
+                    break
+                journal.checkpoint(token, user_id, stage + 1, 'sent' if stage + 1 == len(stages) else 'pending')
             await asyncio.sleep(0.06 * max(1, len(draft.media)))
-        tb.stats['broadcast_count'] = tb.stats.get('broadcast_count', 0) + 1
-        tb.save_stats()
-        await tb.safe_edit_text(status, f'✅ Рассылка завершена\nДоставлено: {sent}\nНе доставлено: {failed}')
+        details, can_resume = report(journal, token)
+        if not can_resume and journal.finish(token):
+            tb.stats['broadcast_count'] = tb.stats.get('broadcast_count', 0) + 1
+            tb.save_stats()
     except Exception:
-        tb.logger.exception('Broadcast job failed')
-        try:
-            await status.answer(f'Рассылка прервана. Доставлено: {sent}; не доставлено: {failed}. Автоматический повтор не выполняется.')
-        except Exception:
-            tb.logger.exception('Broadcast status delivery failed')
+        tb.logger.exception('Broadcast job interrupted')
+        heading = 'Рассылка прервана. Открой отчёт, чтобы продолжить.'
+        details, can_resume = report(journal, token)
     finally:
         busy = False
+    await tb.safe_edit_text(status, f'{heading}\n\n{details}', reply_markup=report_buttons(token, can_resume))
+
+
+async def show_reports(tb, callback, resume=False):
+    global busy
+    owner = callback.from_user.id
+    if not (tb.is_admin(owner) or tb.is_payment_admin(owner)):
+        await callback.answer('Нет доступа', show_alert=True)
+        return
+    if getattr(getattr(callback.message, 'chat', None), 'type', None) != 'private':
+        await callback.answer('Открой отчёты в личном чате с ботом.', show_alert=True)
+        return
+    journal = Journal(tb.STATS_DIR)
+    if not resume:
+        await callback.answer()
+        campaigns = journal.latest(owner)
+        if not campaigns:
+            await callback.message.answer('Отчёты появятся после первой рассылки с учётом доставок.')
+            return
+        for campaign in campaigns:
+            token = campaign['token']
+            created = datetime.fromtimestamp(campaign['created'], tz=tb.APP_TIMEZONE).strftime('%d.%m.%Y %H:%M')
+            details, can_resume = report(journal, token)
+            builder = InlineKeyboardBuilder()
+            if can_resume:
+                builder.button(text='Продолжить / повторить временные', callback_data='admin_broadcast_resume:' + token)
+            await callback.message.answer(f'Рассылка от {created} МСК\n\n{details}',
+                                          reply_markup=builder.as_markup() if can_resume else None)
+        return
+    token = callback.data.split(':', 1)[1]
+    campaign = journal.campaign(token, owner)
+    if not campaign:
+        await callback.answer('Рассылка недоступна.', show_alert=True)
+        return
+    draft = unpack_draft(token, campaign['draft'])
+    if not can_confirm(tb, owner, draft):
+        await callback.answer('Нет доступа', show_alert=True)
+        return
+    if busy:
+        await callback.answer('Дождись завершения текущей рассылки.', show_alert=True)
+        return
+    if not report(journal, token)[1]:
+        await callback.answer('Очередь рассылки уже обработана.', show_alert=True)
+        return
+    busy = True
+    try:
+        status = await callback.message.answer('⏳ Продолжаем рассылку…')
+    except Exception:
+        busy = False
+        raise
+    start_job(send_all(tb, status, draft, journal, resume=True))
+    await callback.answer('Рассылка продолжена')
+
+
+def start_job(coro):
+    task = asyncio.create_task(coro)
+    jobs.add(task)
+    task.add_done_callback(jobs.discard)
 
 
 async def confirm(tb, callback):
@@ -403,6 +537,9 @@ async def confirm(tb, callback):
     draft = drafts.get(admin_id)
     if not can_confirm(tb, admin_id, draft):
         await callback.answer('Нет доступа', show_alert=True)
+        return
+    if getattr(getattr(callback.message, 'chat', None), 'type', None) != 'private':
+        await callback.answer('Открой рассылку в личном чате с ботом.', show_alert=True)
         return
     token = callback.data.split(':', 1)[1]
     if not draft or draft.token != token:
@@ -418,13 +555,13 @@ async def confirm(tb, callback):
     drafts.pop(admin_id, None)
     try:
         status = await callback.message.answer('⏳ Рассылка запущена…')
+        journal = Journal(tb.STATS_DIR)
+        journal.create(token, admin_id, pack_draft(draft), tuple(tb.stats['total_users']))
     except Exception:
         drafts.setdefault(admin_id, draft)
         busy = False
         raise
-    task = asyncio.create_task(send_all(tb, status, draft, tuple(tb.stats['total_users'])))
-    jobs.add(task)
-    task.add_done_callback(jobs.discard)
+    start_job(send_all(tb, status, draft, journal))
     await callback.answer('Рассылка запущена')
 
 

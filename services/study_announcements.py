@@ -24,7 +24,7 @@ QUICK_ACTIONS = {
 
 
 def offer_prices():
-    return tuple(SUBSCRIPTION_TIERS[tier_id]['price_rub'] for tier_id in OFFER_TIER_IDS)
+    return tuple(SUBSCRIPTION_TIERS[tier_id]['price_stars'] for tier_id in OFFER_TIER_IDS)
 
 
 def subscription_text():
@@ -32,15 +32,15 @@ def subscription_text():
     return (
         '💎 <b>Подписки VMEDA для 2 курса</b>\n'
         '<i>Выбери, к чему готовишься сейчас.</i>\n\n'
-        f'🦴 <b>{tests} ₽ · Тесты по анатомии на 7 дней</b>\n'
+        f'🦴 <b>{tests} ⭐ · Тесты по анатомии на 7 дней</b>\n'
         'Все экзаменационные тесты, карточки и работа над ошибками.\n\n'
-        f'🔬 <b>{bundle} ₽ · Анатомия и гистология на 14 дней</b>\n'
+        f'🔬 <b>{bundle} ⭐ · Анатомия и гистология на 14 дней</b>\n'
         'Вся анатомия с билетами, теорией, практикой и тестами. По гистологии — теория, тесты, '
         'диагностики 1–5 и «Угадай препарат» по списку каждой диагностики.\n\n'
-        f'📚 <b>{winter} ₽ · Зимняя сессия</b>\n'
+        f'📚 <b>{winter} ⭐ · Зимняя сессия</b>\n'
         'Анатомия, гистология, биология, физика и химия до конца февраля 2027 года. '
         '450 запросов VMEDA AI на весь срок.\n\n'
-        f'👑 <b>{full} ₽ · До конца 2 курса</b>\n'
+        f'👑 <b>{full} ⭐ · До конца 2 курса</b>\n'
         'Все пять предметов до 31 августа 2027 года включительно. Новые разделы второго курса '
         'по мере публикации, скачивание доступных материалов и 225 запросов VMEDA AI в месяц.\n\n'
         '<i>Выбери тариф, чтобы перейти к оплате. Доступ работает в боте и Mini App.</i>'
@@ -50,10 +50,10 @@ def subscription_text():
 def subscription_keyboard():
     tests, bundle, winter, full = offer_prices()
     builder = InlineKeyboardBuilder()
-    builder.button(text=f'🦴 Тесты по анатомии · {tests} ₽', callback_data=QUICK_ACTIONS['тесты'])
-    builder.button(text=f'🔬 Анатомия и гистология · {bundle} ₽', callback_data=QUICK_ACTIONS['комплект'])
-    builder.button(text=f'📚 Зимняя сессия · {winter} ₽', callback_data=QUICK_ACTIONS['сессия'])
-    builder.button(text=f'👑 До конца 2 курса · {full} ₽', callback_data=QUICK_ACTIONS['весь-курс'], style='primary')
+    builder.button(text=f'🦴 Тесты по анатомии · {tests} ⭐', callback_data=QUICK_ACTIONS['тесты'])
+    builder.button(text=f'🔬 Анатомия и гистология · {bundle} ⭐', callback_data=QUICK_ACTIONS['комплект'])
+    builder.button(text=f'📚 Зимняя сессия · {winter} ⭐', callback_data=QUICK_ACTIONS['сессия'])
+    builder.button(text=f'👑 До конца 2 курса · {full} ⭐', callback_data=QUICK_ACTIONS['весь-курс'], style='primary')
     return builder.adjust(1).as_markup()
 
 

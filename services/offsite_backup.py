@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import time
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -34,7 +35,7 @@ def snapshot(directory, names):
         if name.endswith('.sqlite3'):
             with tempfile.TemporaryDirectory(prefix='vmeda-backup-snapshot-') as scratch:
                 destination = Path(scratch) / name
-                with sqlite3.connect(source.resolve().as_uri() + '?mode=ro', uri=True, timeout=10) as old, sqlite3.connect(destination) as new:
+                with closing(sqlite3.connect(source.resolve().as_uri() + '?mode=ro', uri=True, timeout=10)) as old, closing(sqlite3.connect(destination)) as new:
                     old.backup(new, pages=128)
                     if new.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                         raise RuntimeError('Backup integrity failed')
@@ -59,7 +60,7 @@ def snapshot(directory, names):
 def verify_restore(bundle, destination):
     destination = Path(destination)
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)  # NEVER replace an existing dir
-    allowed = {'stats.json', 'billing.sqlite3', 'miniapp_learning.sqlite3', 'manifest.json'}
+    allowed = {'stats.json', 'billing.sqlite3', 'miniapp_learning.sqlite3', 'broadcast.sqlite3', 'manifest.json'}
     with tarfile.open(fileobj=io.BytesIO(bundle), mode='r:gz') as archive:
         members = archive.getmembers()
         if any(m.name not in allowed or not m.isfile() or m.size > 512 * 1024 * 1024 for m in members):
@@ -78,7 +79,7 @@ def verify_restore(bundle, destination):
         if len(raw) != expected['bytes'] or hashlib.sha256(raw).hexdigest() != expected['sha256']:
             raise RuntimeError('Backup checksum failed')
         if name.endswith('.sqlite3'):
-            with sqlite3.connect((destination / name).resolve().as_uri() + '?mode=ro', uri=True) as db:
+            with closing(sqlite3.connect((destination / name).resolve().as_uri() + '?mode=ro', uri=True)) as db:
                 if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                     raise RuntimeError('Restored SQLite integrity failed')
         elif name == 'stats.json':
@@ -140,12 +141,13 @@ async def periodic(tb=None):
         return  # unconfigured is visible in protected operations status
     status['configured'] = True
     owner = tb is not None
-    names = ['stats.json'] if owner else ['miniapp_learning.sqlite3']
-    if owner and (Path(tb.STATS_DIR) / 'billing.sqlite3').is_file():
-        names.append('billing.sqlite3')
     directory = tb.STATS_DIR if owner else os.environ['STATS_DIR']
     while True:
         try:
+            names = ['stats.json'] if owner else ['miniapp_learning.sqlite3']
+            if owner:
+                names.extend(name for name in ('billing.sqlite3', 'broadcast.sqlite3')
+                             if (Path(directory) / name).is_file())
             if owner:
                 from web_api.subscriptions import _persist
                 from services.payments.runtime import runtime

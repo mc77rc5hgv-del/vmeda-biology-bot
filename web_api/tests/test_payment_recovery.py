@@ -198,10 +198,14 @@ def test_cancelled_checkout_never_returns_payment_url(service):
     try:
         client = TestClient(app)
         payload = {'tier_id': 21, 'request_key': 'cancelled-key'}
-        response = client.post('/api/v1/subscriptions/sbp', json=payload)
-        service.ledger.update(response.json()['payment_id'], 'cancelled')
+        row = asyncio.run(service.checkout(777123, 21, None, payload['request_key'], 'miniapp'))
+        service.ledger.update(row['id'], 'cancelled')
         result = client.post('/api/v1/subscriptions/sbp', json=payload)
-        assert result.status_code == 409 and 'url' not in result.json()
+        assert result.status_code == 410 and 'url' not in result.json()
+        receipt = client.get('/api/v1/subscriptions/payments/' + row['id'])
+        assert receipt.json() == {'status': 'cancelled', 'tier_id': 21}
+        service.ledger.update(row['id'], 'resolved_keep')
+        assert client.get('/api/v1/subscriptions/payments/' + row['id']).json()['status'] == 'resolved_keep'
         assert client.post('/api/v1/subscriptions/admin/sbp/x/reconcile', json={'action': 'bind', 'note': 'unauthorized attempt'}).status_code == 403
     finally:
         app.dependency_overrides.clear()

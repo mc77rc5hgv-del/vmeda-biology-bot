@@ -4,8 +4,8 @@ from pathlib import Path
 import time
 
 from services.content_access import (
-    EXAM_TRIAL_CLOSED, EXAM_TRIAL_HOURS, EXAM_TRIAL_SUBJECTS,
-    can_visit, enter, exam_entitled, trial_active, trial_available, trial_expiry,
+    ANATOMY_MAINTENANCE_NOTICE, EXAM_TRIAL_CLOSED, EXAM_TRIAL_HOURS, EXAM_TRIAL_SUBJECTS,
+    anatomy_maintenance_active, can_visit, enter, exam_entitled, trial_active, trial_available, trial_expiry,
 )
 from services.study_preview import ANATOMY_SAMPLES, HISTOLOGY_SAMPLE, HISTOLOGY_SAMPLE_IMAGE
 
@@ -44,7 +44,8 @@ def study_preview(_user_id: int = Depends(get_current_user_id)):
     from services.access import ANATOMY_HISTOLOGY_TIER_ID, ANATOMY_TEST_TIER_ID, SUBSCRIPTION_TIERS
 
     def offer(tier_id):
-        return {"id": tier_id, "price_rub": SUBSCRIPTION_TIERS[tier_id]["price_rub"]}
+        cfg = SUBSCRIPTION_TIERS[tier_id]
+        return {"id": tier_id, "price_rub": cfg["price_rub"], "price_stars": cfg["price_stars"]}
 
     return {
         "anatomy": ANATOMY_SAMPLES,
@@ -83,7 +84,7 @@ def _ai_fields(tb, user_id: int) -> tuple[bool, int | None]:
 
 
 def _subject_is_open(tb, user_id: int, subject_id: str) -> bool:
-    if _under_maintenance(tb, subject_id):
+    if _under_maintenance(tb, user_id, subject_id):
         return False
     if full_content_access(tb, user_id):
         return True
@@ -100,7 +101,9 @@ def _subject_is_open(tb, user_id: int, subject_id: str) -> bool:
     return True
 
 
-def _under_maintenance(tb, subject_id: str) -> bool:
+def _under_maintenance(tb, user_id: int, subject_id: str) -> bool:
+    if subject_id == 'anatomy' and anatomy_maintenance_active(tb, user_id):
+        return True
     return subject_id != 'anatomy_tests' and tb.dynamic_course_under_maintenance(subject_id) and not promo_active(tb)
 
 
@@ -145,7 +148,8 @@ def get_subject_access(
 
     can_open = _subject_is_open(tb, user_id, subject_id)
     exam_scope = subject_id in EXAM_TRIAL_SUBJECTS
-    can_start_trial = exam_scope and not can_open and not _under_maintenance(tb, subject_id) and trial_available(tb, user_id)
+    maintenance = _under_maintenance(tb, user_id, subject_id)
+    can_start_trial = exam_scope and not can_open and not maintenance and trial_available(tb, user_id)
     expires = trial_expiry(tb, user_id) if exam_scope else 0
     in_trial = can_open and expires > time.time() and not full_content_access(tb, user_id) and not exam_entitled(tb, user_id, subject_id)
     needs_subscription = not exam_scope and subscription_required(tb, user_id, subject_id)
@@ -160,13 +164,16 @@ def get_subject_access(
         tester_access=has_test_access(tb, user_id),
         promo_access=promo_active(tb),
         subscription_required=needs_subscription,
+        maintenance=maintenance,
+        can_open_anatomy_tests=subject_id == 'anatomy' and _subject_is_open(tb, user_id, 'anatomy_tests'),
         can_open_subject=can_open,
         can_download=can_download,
         can_use_ai=can_use_ai,
         ai_requests_left=requests_left,
         subscription_expires_at=expires_at,
         subscription_title=title,
-        locked_reason=None if can_open or can_start_trial else 'Для этого предмета нужна соответствующая подписка.' if needs_subscription else _locked_reason(tb, subject_id),
+        locked_reason=(ANATOMY_MAINTENANCE_NOTICE if subject_id == 'anatomy' else MAINTENANCE_REASON) if maintenance
+        else None if can_open or can_start_trial else 'Для этого предмета нужна соответствующая подписка.' if needs_subscription else _locked_reason(tb, subject_id),
         trial_available=can_start_trial,
         trial_expires_at=datetime.fromtimestamp(expires, tz=timezone.utc).isoformat() if in_trial else None,
         trial_duration_hours=EXAM_TRIAL_HOURS if exam_scope else None,
@@ -177,8 +184,8 @@ def get_subject_access(
 async def enter_subject(subject_id: str, user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
     if subject_id not in SUBJECT_IDS and subject_id not in EXAM_TRIAL_SUBJECTS:
         raise HTTPException(status_code=404, detail="предмет не найден")
-    if _under_maintenance(tb, subject_id):
-        raise HTTPException(status_code=503, detail=MAINTENANCE_REASON)
+    if _under_maintenance(tb, user_id, subject_id):
+        raise HTTPException(status_code=503, detail=ANATOMY_MAINTENANCE_NOTICE if subject_id == 'anatomy' else MAINTENANCE_REASON)
     if full_content_access(tb, user_id) or (public_launch() and subject_id not in EXAM_TRIAL_SUBJECTS):
         decision = {'allowed': _subject_is_open(tb, user_id, subject_id), 'warning': False, 'trial_started': False}
     else:

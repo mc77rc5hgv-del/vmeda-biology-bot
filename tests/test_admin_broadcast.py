@@ -1,11 +1,12 @@
 """Mocked Telegram delivery; isolated statistics from _bootstrap."""
 import asyncio
 import copy
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from _bootstrap import tb
-from aiogram.exceptions import TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.methods import SendPhoto
 from aiogram.types import Message
 from services import admin_broadcast as b
@@ -73,7 +74,7 @@ async def main():
     outsider = 987654321
     assert not await b.receive(tb,message(10,kind='photo',user=outsider),command=True)
     assert outsider not in b.drafts and outsider not in tb.ADMIN_PENDING
-    status=SimpleNamespace(answer=AsyncMock())
+    status=SimpleNamespace(chat=SimpleNamespace(id=ADMIN, type="private"), answer=AsyncMock())
     cb=SimpleNamespace(from_user=SimpleNamespace(id=outsider),data='admin_broadcast_go:x',message=status,answer=AsyncMock())
     await b.confirm(tb,cb)
     assert cb.answer.await_args.kwargs['show_alert'] is True
@@ -222,9 +223,21 @@ async def main():
     mocked.send_media_group.reset_mock(); mocked.send_message.reset_mock()
     mocked.send_message.side_effect = TelegramRetryAfter(method=SendPhoto(chat_id=111,photo='photo'),message='Retry',retry_after=0)
     with patch.object(b.asyncio, 'sleep', instant), patch.object(tb, 'safe_edit_text', AsyncMock()), patch.object(tb, 'save_stats', Mock()):
-        await b.send_all(tb, status, preset, (111,))
-    assert mocked.send_media_group.await_count == 1 and mocked.send_message.await_count == 2
-    mocked.send_message.side_effect = None
+        journal = b.Journal(tb.STATS_DIR)
+        partial = replace(preset, token=b.secrets.token_hex(8), media=mixed.media)
+        journal.create(partial.token, ADMIN, b.pack_draft(partial), (111, 555, 666))
+        journal.checkpoint(partial.token, 555, 0, 'sent')
+        journal.checkpoint(partial.token, 666, 0, 'in_flight')
+        await b.send_all(tb, status, partial, journal)
+        assert mocked.send_media_group.await_count == 1 and mocked.send_message.await_count == 2
+        assert journal.counts(partial.token) == {'in_flight': 1, 'sent': 1, 'temporary': 1}
+        mocked.send_message.side_effect = None
+        restarted = b.Journal(tb.STATS_DIR)
+        stored = restarted.campaign(partial.token, ADMIN)
+        assert restarted.campaign(partial.token, ADMIN + 1) is None
+        await b.send_all(tb, status, b.unpack_draft(partial.token, stored['draft']), restarted, resume=True)
+        assert restarted.counts(partial.token) == {'sent': 2, 'uncertain': 1}
+        assert mocked.send_media_group.await_count == 1 and mocked.send_message.await_count == 3
     tb.stats.clear(); tb.stats.update(copy.deepcopy(before_preview))
     # Payment admins can confirm a ready-made badge ad, but not arbitrary broadcasts.
     payment_admin = 7654321
@@ -234,7 +247,7 @@ async def main():
         b.drafts[payment_admin] = photo
         await b.confirm(tb, payment_cb)
         assert payment_cb.answer.await_args.kwargs['show_alert'] is True
-        b.drafts[payment_admin] = preset
+        b.drafts[payment_admin] = replace(preset, media=mixed.media)
         done_preset = AsyncMock()
         with patch.object(b, 'send_all', done_preset):
             await b.confirm(tb, payment_cb)
@@ -252,7 +265,7 @@ async def main():
     await tb.admin_handlers.cb_admin_announce_study(exam_cb)
     offers = b.drafts[ADMIN]
     assert '<b>' in offers.text and '<i>' in offers.text
-    assert all(f'{price} ₽' in offers.text for price in (149, 449, 599, 1290))
+    assert all(f'{price} ⭐' in offers.text for price in (149, 449, 599, 1290))
     assert mocked.send_message.await_args.args == (ADMIN, offers.text)
     *offer_rows, miniapp_row = offers.reply_markup.inline_keyboard
     assert miniapp_row == tb.get_miniapp_keyboard().inline_keyboard[0]
@@ -268,9 +281,9 @@ async def main():
         text, = exam_preview.answer.await_args.args
         assert tb.SUBSCRIPTION_TIERS[tier_id]['title'] in text
         payment_buttons = exam_preview.answer.await_args.kwargs['reply_markup'].inline_keyboard
-        assert {f'buy_sub_sbp:{tier_id}', f'buy_sub_stars:{tier_id}', f'buy_sub_rubles:{tier_id}'} <= {
-            item.callback_data for payment_row in payment_buttons for item in payment_row
-        }
+        payment_actions = {item.callback_data or '' for row in payment_buttons for item in row}
+        assert f'buy_sub_stars:{tier_id}' in payment_actions
+        assert not any(item.startswith(('buy_sub_sbp:', 'buy_sub_rubles:')) for item in payment_actions)
 
     exam_cb.data = 'admin_announce_study_trial'
     await tb.admin_handlers.cb_admin_announce_study(exam_cb)
@@ -334,27 +347,36 @@ async def main():
     assert not b.jobs and tb.stats == before_preview
 
     # Rate limits retry the same recipient; failures never remove users/data.
-    tb.stats['total_users']={111,222}; before=copy.deepcopy(tb.stats)
-    attempts=[]
-    async def simulated(bot,uid,draft):
+    tb.stats['total_users'] = {111, 222, 333, 444}
+    before = copy.deepcopy(tb.stats)
+    attempts = []
+    async def simulated(uid, *_args, **_kwargs):
         attempts.append(uid)
-        if uid==111 and attempts.count(uid)==1:
-            raise TelegramRetryAfter(method=SendPhoto(chat_id=uid,photo='photo'),message='Retry',retry_after=0)
-        if uid==222:
-            raise RuntimeError('Blocked bot')
-    edit=AsyncMock()
-    async def no_delay(_):pass
-    with patch.object(b,'deliver',simulated),patch.object(b.asyncio,'sleep',no_delay),patch.object(tb,'safe_edit_text',edit),patch.object(tb,'save_stats',Mock()) as persisted:
-        await b.send_all(tb,status,photo,(111,222))
+        method = SendPhoto(chat_id=uid, photo='photo')
+        if uid == 111 and attempts.count(uid) == 1:
+            raise TelegramRetryAfter(method=method, message='Retry', retry_after=0)
+        if uid == 222:
+            raise TelegramForbiddenError(method=method, message='bot was blocked by the user')
+        if uid == 333:
+            raise TelegramBadRequest(method=method, message='chat not found')
+        if uid == 444:
+            raise TelegramForbiddenError(method=method, message='user is deactivated')
+    edit = AsyncMock()
+    journal = b.Journal(tb.STATS_DIR)
+    journal.create(photo.token, ADMIN, b.pack_draft(photo), tb.stats['total_users'])
+    with patch.object(mocked, 'send_photo', simulated), patch.object(b.asyncio, 'sleep', instant), patch.object(tb, 'safe_edit_text', edit), patch.object(tb, 'save_stats', Mock()) as persisted:
+        await b.send_all(tb, status, photo, journal)
         persisted.assert_called_once()
-    assert attempts==[111,111,222]
-    assert 'Доставлено: 1' in edit.await_args.args[1]
-    assert 'Не доставлено: 1' in edit.await_args.args[1]
-    before['broadcast_count']=before.get('broadcast_count',0)+1
-    assert tb.stats==before
+    assert attempts == [111, 111, 222, 333, 444]
+    assert journal.counts(photo.token) == {'sent': 1, 'blocked': 1, 'unavailable': 1, 'deactivated': 1}
+    assert 'Доставлено: 1 из 4' in edit.await_args.args[1]
+    assert 'Бот заблокирован пользователем: 1' in edit.await_args.args[1]
+    before['broadcast_count'] = before.get('broadcast_count', 0) + 1
+    assert tb.stats == before
     # Confirmation consumes only this admin's token; a duplicate cannot send twice.
-    b.drafts[ADMIN]=photo
-    cb.from_user.id=ADMIN;cb.data='admin_broadcast_go:'+photo.token
+    new_photo = replace(photo, token=b.secrets.token_hex(8))
+    b.drafts[ADMIN]=new_photo
+    cb.from_user.id=ADMIN;cb.data='admin_broadcast_go:'+new_photo.token
     done=AsyncMock()
     with patch.object(b,'send_all',done):
         await b.confirm(tb,cb)

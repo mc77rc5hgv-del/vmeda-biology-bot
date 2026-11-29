@@ -113,6 +113,8 @@ class AccessStatusResponse(BaseModel):
     tester_access: bool = False
     promo_access: bool = False
     subscription_required: bool = False
+    maintenance: bool = False
+    can_open_anatomy_tests: bool = False
     trial_available: bool = False
     trial_expires_at: str | None = None
     trial_duration_hours: int | None = None

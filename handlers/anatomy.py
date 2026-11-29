@@ -24,7 +24,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import telegram_bot as tb
 from services.anatomy_feedback import get_anatomy_answer_feedback
-from services.content_access import can_visit, trial_active, trial_available
+from services.content_access import anatomy_maintenance_active, can_visit, trial_active, trial_available
 from services.telegram_ui import safe_delete_message
 
 router = Router()
@@ -33,9 +33,12 @@ router = Router()
 @router.callback_query.middleware()
 async def anatomy_exam_access_middleware(handler, callback: CallbackQuery, data):
     key = callback.data or ""
-    if not key.startswith(("anatomy_exam_test_", "anatomy_exam_flash_", "anatomy_exam_mistake_work_")) and key != "anatomy_exam_feedback_next":
-        return await handler(callback, data)
     user_id = callback.from_user.id
+    tests = key.startswith(("anatomy_exam_test_", "anatomy_exam_flash_", "anatomy_exam_mistake_work_")) or key == "anatomy_exam_feedback_next"
+    if not tests:
+        if key.startswith("anatomy_") and key != "anatomy_root" and anatomy_maintenance_active(tb, user_id):
+            return await cb_anatomy_root(callback)
+        return await handler(callback, data)
     if can_visit(tb, user_id, 'anatomy_tests'):
         return await handler(callback, data)
     if trial_available(tb, user_id):
@@ -120,7 +123,7 @@ def get_anatomy_dev_alert_text() -> str:
     cheapest = tb.cheapest_anatomy_tier()
     return (
         f"🔒 Этот раздел Анатомии — по подписке от «{cheapest['short']}» "
-        f"({cheapest['price_rub']}₽/{cheapest['price_stars']}⭐) — полный список в «💎 Подписка» 💎"
+        f"({cheapest['price_stars']} Stars) — полный список в «💎 Подписка» 💎"
     )
 
 def get_anatomy_topic_data(topic_key: str):
@@ -138,7 +141,7 @@ def get_topic_section_key(topic_key: str) -> str:
 
 def get_anatomy_locked_text(section_key: str | None = None) -> str:
     tier_lines = " или ".join(
-        f"«{cfg['emoji']} {cfg['title']}» ({cfg['price_rub']}₽ / {cfg['price_stars']}⭐)"
+        f"«{cfg['emoji']} {cfg['title']}» ({cfg['price_stars']} Stars)"
         for cfg in tb.ACTIVE_SUBSCRIPTION_TIERS.values() if cfg.get("anatomy")
     )
     section = tb.ANATOMY.get(section_key) if section_key else None
@@ -807,6 +810,8 @@ def get_bone_mnemonic_text(topic_key: str, bone_id: str, idx: int) -> str:
 # ---- Хендлеры ----
 def get_anatomy_root_keyboard(user_id: int | None = None):
     builder = InlineKeyboardBuilder()
+    if user_id is not None and tb.has_subscription_anatomy_tests_access(user_id):
+        builder.button(text="✅ Мои тесты по анатомии", callback_data="anatomy_exam_test_menu")
     builder.button(text="📚 Весь курс анатомии", callback_data="anatomy_menu", style="primary")
     builder.button(text="🎓 Экзамен", callback_data="anatomy_exam_menu", style="primary")
     if user_id is not None and not anatomy_access_ok(user_id) and trial_available(tb, user_id):
@@ -818,8 +823,8 @@ def get_anatomy_root_keyboard(user_id: int | None = None):
 def get_anatomy_maintenance_text() -> str:
     return (
         f"🦴 <b>Анатомия</b>\n{tb.DIVIDER}\n\n"
-        "Раздел временно недоступен по техническим причинам. Мы уже работаем над этим — "
-        "загляни немного позже."
+        "Основной курс временно недоступен по техническим причинам. "
+        "Тесты можно открыть из этого меню."
     )
 
 def get_anatomy_maintenance_keyboard(user_id: int | None = None):
@@ -835,8 +840,7 @@ def get_anatomy_maintenance_keyboard(user_id: int | None = None):
 async def cb_anatomy_root(callback: CallbackQuery):
     await callback.answer()
     user_id = callback.from_user.id
-    explicit_maintenance = tb.stats.get("anatomy_maintenance_override") is True
-    if anatomy_maintenance_mode_enabled() and not tb.is_admin_or_assistant(user_id) and (explicit_maintenance or not anatomy_access_ok(user_id)):
+    if anatomy_maintenance_active(tb, user_id) or (anatomy_maintenance_mode_enabled() and not anatomy_access_ok(user_id)):
         await tb.safe_edit_text(
             callback.message,
             get_anatomy_maintenance_text(),

@@ -141,7 +141,6 @@ def test_me_reflects_real_referral_and_admin_state():
 def test_subscription_storefront_and_invoice_are_server_authoritative():
     import copy
     from unittest.mock import AsyncMock, patch
-    from urllib.parse import unquote
     from web_api.deps import get_current_user_id, get_fresh_bot_module
     from web_api import bot_state
     from web_api.subscriptions import parse_payload
@@ -169,7 +168,7 @@ def test_subscription_storefront_and_invoice_are_server_authoritative():
         assert set(bundle['subjects']) == {'anatomy', 'histology'} and bundle['anatomy_tests']
         assert (bundle['price_rub'], bundle['price_stars'], bundle['duration_days'], bundle['courses']) == (449, 449, 14, [2])
         assert not bundle['subject_options']
-        assert '449₽' in unquote(bundle['card_transfer_url'])
+        assert catalog['sbp_available'] is False and all(plan['card_transfer_url'] is None for plan in catalog['plans'])
         premium = next(plan for plan in catalog['plans'] if plan['id'] == 26)
         assert premium['price_rub'] == premium['price_stars'] == 1290 and premium['featured']
         assert any('225 запросов в месяц' in benefit for benefit in premium['benefits'])
@@ -186,9 +185,15 @@ def test_subscription_storefront_and_invoice_are_server_authoritative():
         assert args['currency'] == 'XTR' and args['provider_token'] == ''
         assert args['prices'][0].amount == signed['amount']
         assert client.get('/api/v1/subscriptions/payments/' + created.json()['payment_id']).json()['status'] == 'processing'
-        created_premium = client.post('/api/v1/subscriptions/invoice', json={'tier_id': premium['id']})
-        assert created_premium.status_code == 200
-        assert created_premium.json()['price_stars'] == tb.bot.create_invoice_link.call_args.kwargs['prices'][0].amount == 1290
+        for tier, price in [(31, 149), (32, 449), (24, 599), (26, 1290)]:
+            with patch('services.access.time.time', return_value=tb.NOV_1_2026_CUTOFF + 86400):
+                response = client.post('/api/v1/subscriptions/invoice', json={'tier_id': tier})
+            assert response.status_code == 200, response.text
+            fields = tb.bot.create_invoice_link.call_args.kwargs
+            assert 1 <= len(fields['title']) <= 32
+            assert 1 <= len(fields['description']) <= 255
+            assert 1 <= len(fields['payload'].encode()) <= 128
+            assert fields['prices'][0].amount == response.json()['price_stars'] == price
         from aiogram.exceptions import TelegramNetworkError
         from aiogram.methods import CreateInvoiceLink
         tb.bot.create_invoice_link.side_effect = TelegramNetworkError(method=CreateInvoiceLink(title='test', description='test', payload='test', currency='XTR', prices=[]), message='synthetic timeout')

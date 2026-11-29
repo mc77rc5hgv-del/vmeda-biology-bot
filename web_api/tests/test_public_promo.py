@@ -147,7 +147,7 @@ def test_exam_trial_shared_by_bot_and_public_api_without_extending(public_state,
     handler.assert_not_awaited()
     preview = c.get('/api/v1/study-preview', headers=h).json()
     assert len(preview['anatomy']) == 3 and all(q['explanation'] for q in preview['anatomy'])
-    assert (preview['bundle'], preview['test_pass']) == ({'id': 32, 'price_rub': 449}, {'id': 31, 'price_rub': 149})
+    assert (preview['bundle'], preview['test_pass']) == ({'id': 32, 'price_rub': 449, 'price_stars': 449}, {'id': 31, 'price_rub': 149, 'price_stars': 149})
     image = c.get(preview['histology']['image_url'], headers=h)
     assert image.status_code == 200 and image.content.startswith(b'\xff\xd8\xff')
     assert key not in public_state['exam_trial_access']
@@ -252,3 +252,43 @@ def test_direct_sections_media_and_learning_writes_require_paid_scope(public_sta
                       json={'subject_id': subject, 'section_id': 'course', 'material_id': '1', 'subject_title': 'Synthetic', 'section_title': 'Synthetic'})
     assert response.status_code == 403, response.text
     assert response.headers['x-vmeda-subscription-required'] == subject
+
+def test_anatomy_maintenance_preserves_access_to_purchased_tests(public_state, monkeypatch):
+    from handlers.anatomy import anatomy_exam_access_middleware, cb_anatomy_root
+
+    tb.grant_subscription(USER, tb.access.ANATOMY_TEST_TIER_ID, 'stars', 149, persist=False)
+    paid = deepcopy(tb.get_subscription(USER))
+    monkeypatch.setattr(tb, 'safe_edit_text', AsyncMock())
+    c, h = client()
+    scope = '/api/v1/access/anatomy'
+    tests = '/api/v1/anatomy/exam/parts'
+    section = '/api/v1/subjects/anatomy/sections/course'
+    assert c.get(scope, headers=h).json()['can_open_anatomy_tests']
+    assert c.get(tests, headers=h).status_code == 200
+
+    public_state['anatomy_maintenance_override'] = True
+    state = c.get(scope, headers=h).json()
+    assert state['maintenance'] and state['can_open_anatomy_tests']
+    assert not state['can_open_subject'] and not state['trial_available']
+    assert c.post(scope + '/enter', headers=h).status_code == 503
+    assert c.get(section, headers=h).status_code == 503
+    assert c.get(tests, headers=h).status_code == 200
+    assert c.get('/api/v1/access/histology', headers=h).json()['trial_available']
+    assert not public_state['exam_trial_access'].get(str(USER))
+
+    callback = SimpleNamespace(data='anatomy_menu', from_user=SimpleNamespace(id=USER),
+                               answer=AsyncMock(), message=object())
+    handler = AsyncMock()
+    asyncio.run(anatomy_exam_access_middleware(handler, callback, {}))
+    handler.assert_not_awaited()
+    asyncio.run(cb_anatomy_root(callback))
+    markup = tb.safe_edit_text.await_args.kwargs['reply_markup']
+    assert 'anatomy_exam_test_menu' in [button.callback_data for row in markup.inline_keyboard for button in row]
+    callback.data = 'anatomy_exam_test_menu'
+    asyncio.run(anatomy_exam_access_middleware(handler, callback, {}))
+    handler.assert_awaited_once()
+
+    public_state['anatomy_maintenance_override'] = False
+    assert not c.get(scope, headers=h).json()['maintenance']
+    assert c.get(section, headers=h).status_code == 403
+    assert tb.get_subscription(USER) == paid

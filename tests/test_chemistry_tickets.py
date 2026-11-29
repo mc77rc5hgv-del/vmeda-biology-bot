@@ -79,7 +79,7 @@ async def main():
         text, kb = cb.message.edits[-1]
         check_html(text)
         assert f"{tb.REFERRAL_FULL_ACCESS_THRESHOLD} реферала" in text or "реферала или подписка" in text
-        assert "89" in text
+        assert f"{tb.cheapest_gated3_tier()['price_stars']}⭐" in text
         assert "subscription_menu" in kb_data(kb)
         assert "referral_info" in kb_data(kb)
     print("extra restriction locks all 6 ticket entry points without referrals/subscription: OK")
@@ -93,7 +93,7 @@ async def main():
     cb = FakeCB("chemistry_tickets")
     await tb.cb_chemistry_tickets(cb)
     text, _ = cb.message.edits[-1]
-    assert "89" in text
+    assert f"{tb.cheapest_gated3_tier()['price_stars']}⭐" in text
     tb.stats["subscriptions"].pop(uid_str, None)
     print("sub priced below 89₽ satisfies the general gate but not the ticket restriction: OK")
 
