@@ -177,6 +177,7 @@ def get_admin_announcements_keyboard(back_callback: str = "admin_panel"):
     builder.button(text=f"🎁 Анатомия и гистология · {tb.EXAM_TRIAL_HOURS} часов", callback_data="admin_announce_study_trial")
     if back_callback == "admin_panel":
         builder.button(text="📝 Создать рассылку с кнопками", callback_data="admin_broadcast_prompt")
+    builder.button(text="📊 Отчёты о рассылках", callback_data="admin_broadcast_reports")
     builder.button(text="Новое в гистологии и анатомии", callback_data="admin_announce_exam_updates")
     builder.button(text="🪪 Анонс медицинских бейджиков", callback_data="admin_announce_badges_confirm")
     builder.button(text="📣 Оповещение о подписке", callback_data="admin_announce_subscription_confirm")
@@ -748,7 +749,7 @@ async def cb_admin_anatomy_maintenance_toggle(callback: CallbackQuery):
     tb.stats["anatomy_maintenance_override"] = new_value
     tb.save_stats()
     await callback.answer(
-        "🔧 Анатомия закрыта для всех, кроме админов (технический режим)." if new_value
+        "🔧 Основной курс анатомии закрыт в боте и miniapp. Тесты по анатомии доступны по обычным правилам." if new_value
         else "✅ Технический режим снят — Анатомия снова доступна как обычно.",
         show_alert=True,
     )
@@ -2108,6 +2109,18 @@ async def cb_admin_broadcast_prompt(callback: CallbackQuery):
 async def cb_admin_broadcast_go(callback: CallbackQuery):
     from services import admin_broadcast
     await admin_broadcast.confirm(tb, callback)
+
+
+@router.callback_query(F.data == "admin_broadcast_reports")
+async def cb_admin_broadcast_reports(callback: CallbackQuery):
+    from services import admin_broadcast
+    await admin_broadcast.show_reports(tb, callback)
+
+
+@router.callback_query(F.data.startswith("admin_broadcast_resume:"))
+async def cb_admin_broadcast_resume(callback: CallbackQuery):
+    from services import admin_broadcast
+    await admin_broadcast.show_reports(tb, callback, resume=True)
 
 
 @router.callback_query(F.data.startswith("admin_broadcast_cancel:"))

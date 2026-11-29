@@ -6,6 +6,11 @@ GATED = frozenset({'biology', 'physics', 'chemistry'})
 EXAM_TRIAL_SUBJECTS = frozenset({'anatomy', 'anatomy_tests', 'histology'})
 EXAM_TRIAL_HOURS = 12
 EXAM_TRIAL_CLOSED = 'Для доступа нужна подходящая подписка или два новых однокурсника по твоей ссылке в этом месяце.'
+ANATOMY_MAINTENANCE_NOTICE = 'Курс анатомии временно закрыт на технические работы. Экзаменационные тесты работают по обычным правилам.'
+
+
+def anatomy_maintenance_active(tb, user_id):
+    return tb.stats.get('anatomy_maintenance_override') is True and not tb.is_admin_or_assistant(user_id)
 
 
 def trial_expiry(tb, user_id):

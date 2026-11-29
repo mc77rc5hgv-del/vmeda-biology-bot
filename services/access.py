@@ -747,7 +747,7 @@ def subscription_price(user_id: int | None, tier_id: int, method: str) -> int:
     return price
 
 def get_tier_price_line(cfg: dict) -> str:
-    return f"<b>{cfg['price_rub']}₽</b> / <b>{cfg['price_stars']}⭐</b>"
+    return f"<b>{cfg['price_stars']}⭐</b>"
 
 def sorted_active_tiers() -> list[tuple[int, dict]]:
     """Тарифы в порядке показа (menu_number), а не в порядке ключей SUBSCRIPTION_TIERS —

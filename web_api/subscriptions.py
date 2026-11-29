@@ -11,7 +11,13 @@ from datetime import datetime, timezone
 
 PREFIX = 'vmeda-miniapp:'
 BOT_PREFIX = 'vmeda-bot-sub:'
+LEGACY_PREFIX = 'sub_stars_'
 SUBJECTS = {'biology': 'Биология', 'physics': 'Физика', 'chemistry': 'Химия'}
+SUPPORT_URL = 'https://t.me/vmeda_helper'
+LEGACY_PAYMENT_NOTICE = (
+    'Новые подписки оформляются через Telegram Stars. '
+    'Если ты уже оплатил прежний счёт или сделал перевод, проверь историю или напиши /paysupport.'
+)
 _pending_checkouts: dict[int, tuple[str, float]] = {}
 
 
@@ -51,6 +57,42 @@ def parse_payload(tb, payload: str) -> dict:
     return result
 
 
+def invoice_fields(tb, user_id, tier_id, subject, *, prefix=PREFIX, amount=None):
+    cfg = validate_tier(tb, tier_id, subject)
+    price = tb.access.subscription_price(user_id, tier_id, 'stars') if amount is None else amount
+    payload, payment_id = make_payload(tb, user_id, tier_id, subject, prefix=prefix, amount=price)
+    if not 1 <= len(payload.encode()) <= 128:
+        raise ValueError('Не удалось подготовить счёт')
+    name = cfg['short']
+    subject_line = f' — {SUBJECTS[subject]}' if subject else ''
+    return payment_id, {
+        'title': name[:32],
+        'description': (f'VMEDA: {cfg["title"]}{subject_line}. Доступ откроется после подтверждения оплаты Telegram.')[:255],
+        'payload': payload, 'provider_token': '', 'currency': 'XTR',
+        'prices': [{'label': name[:32], 'amount': price}],
+    }
+
+
+def read_stars_payment(tb, payload, user_id, amount, currency):
+    if currency != 'XTR':
+        raise ValueError('Некорректная валюта счёта')
+    if not payload.startswith(LEGACY_PREFIX):
+        data = parse_payload(tb, payload)
+        if data['user_id'] != user_id or data['amount'] != amount:
+            raise ValueError('Счёт не соответствует пользователю или сумме')
+        return data
+    raw_tier, raw_subject, raw_user, raw_date = payload.removeprefix(LEGACY_PREFIX).split('_')
+    tier_id, issued = int(raw_tier), int(raw_date)
+    if int(raw_user) != user_id:
+        raise ValueError('Счёт предназначен другому пользователю')
+    cfg = tb.SUBSCRIPTION_TIERS.get(tier_id, {})
+    price = cfg.get('price_stars', 0)
+    if price <= 0 or amount not in (price, tb.access.discount_price(price)):
+        raise ValueError('Сумма платежа не совпадает с ценой тарифа')
+    return {'user_id': user_id, 'tier_id': tier_id, 'subject': None if raw_subject == '-' else raw_subject,
+            'amount': amount, 'issued': issued, 'payment_id': None, 'source': 'bot', 'legacy': True}
+
+
 def validate_tier(tb, tier_id: int, subject: str | None, *, require_subject=True, settling=False) -> dict:
     cfg = tb.ACTIVE_SUBSCRIPTION_TIERS.get(tier_id)
     if settling and not cfg:
@@ -70,7 +112,7 @@ def validate_tier(tb, tier_id: int, subject: str | None, *, require_subject=True
 
 
 def purchase_reason(tb, user_id: int, tier_id: int, subject: str | None, *, settling=False) -> str | None:
-    cfg = validate_tier(tb, tier_id, subject, require_subject=False, settling=settling)
+    cfg = validate_tier(tb, tier_id, subject, require_subject=subject is not None, settling=settling)
     current = tb.get_subscription(user_id)
     if not current or not tb.has_active_subscription(user_id):
         return None
@@ -100,8 +142,14 @@ def purchase_reason(tb, user_id: int, tier_id: int, subject: str | None, *, sett
         old = current.get(name, current.get('scope') == 'all' or old_cfg.get(name, False))
         if old and not cfg.get(name):
             return 'Этот тариф уменьшит возможности текущей подписки'
-    if tb.has_subscription_histology_access(user_id) and not cfg.get('histology_until_rule'):
-        return 'Этот тариф не включает действующий доступ к гистологии'
+    if tb.has_subscription_histology_access(user_id):
+        rule = cfg.get('histology_until_rule')
+        if not rule:
+            return 'Этот тариф не включает действующий доступ к гистологии'
+        old_until = min((value for value in (old_end, current.get('histology_until')) if value is not None), default=float('inf'))
+        new_until = min((value for value in (new_end, rule if rule != 'expiry' else None) if value is not None), default=float('inf'))
+        if new_until < old_until:
+            return 'Этот тариф сократит уже оплаченный доступ к гистологии'
     old_type, old_limit = tb._sub_ai_plan(user_id)
     new_type, new_limit = cfg.get('ai_limit_type'), cfg.get('ai_limit', 0)
     if old_type == 'monthly' and (new_type != 'monthly' or new_limit < old_limit):
@@ -123,17 +171,18 @@ def payment_receipt(tb, user_id: int, payment_id: str):
 
 async def pre_checkout(tb, query):
     try:
-        data = parse_payload(tb, query.invoice_payload)
-        if data['user_id'] != query.from_user.id:
-            raise ValueError('Счёт предназначен другому пользователю')
+        data = read_stars_payment(tb, query.invoice_payload, query.from_user.id, query.total_amount, query.currency)
         age = time.time() - data['issued']
-        if age < -30 or age > 15 * 60:
+        if not data.get('legacy') and (age < -30 or age > 15 * 60):
             raise ValueError('Счёт устарел — открой подписки и создай новый')
         cfg = validate_tier(tb, data['tier_id'], data['subject'])
         quote = tb.access.subscription_price(query.from_user.id, data['tier_id'], 'stars')
-        if query.currency != 'XTR' or query.total_amount != data['amount'] or data['amount'] not in (quote, cfg['price_stars']):
+        valid_prices = {quote, cfg['price_stars']}
+        if data['source'] == 'bot':
+            valid_prices.add(tb.access.discount_price(cfg['price_stars']))
+        if data['amount'] not in valid_prices:
             raise ValueError('Цена изменилась — создай новый счёт')
-        if payment_receipt(tb, query.from_user.id, data['payment_id']):
+        if data['payment_id'] and payment_receipt(tb, query.from_user.id, data['payment_id']):
             raise ValueError('Этот счёт уже оплачен')
         reason = purchase_reason(tb, query.from_user.id, data['tier_id'], data['subject'])
         if reason:
@@ -170,18 +219,17 @@ async def successful_payment(tb, message):
     if charge_id in tb.stats['processed_payment_charge_ids']:
         await _persist(tb)  # Retry a failed disk write without granting twice.
         return
-    data = parse_payload(tb, payment.invoice_payload)
-    if data['user_id'] != message.from_user.id or payment.currency != 'XTR' or payment.total_amount != data['amount']:
-        raise ValueError('Telegram payment does not match its signed invoice')
+    data = read_stars_payment(tb, payment.invoice_payload, message.from_user.id, payment.total_amount, payment.currency)
     old = copy.deepcopy(tb.get_subscription(message.from_user.id))
     receipt = {'user_id': message.from_user.id, 'stars': payment.total_amount, 'payload': payment.invoice_payload,
                'at': time.time(), 'payment_id': data['payment_id'], 'tier': data['tier_id'],
                'source': data['source'], 'previous_subscription': old}
     try:
+        validate_tier(tb, data['tier_id'], data['subject'], settling=True)
         reason = purchase_reason(tb, message.from_user.id, data['tier_id'], data['subject'], settling=True)
     except ValueError as exc:
         reason = str(exc)
-    if payment_receipt(tb, message.from_user.id, data['payment_id']):
+    if data['payment_id'] and payment_receipt(tb, message.from_user.id, data['payment_id']):
         reason = 'Повторная оплата одного счёта'
     receipt['status'] = 'review' if reason else 'applied'
     if reason:
@@ -196,14 +244,20 @@ async def successful_payment(tb, message):
     text = 'Оплата получена. Текущая подписка сохранена; напиши @vmeda_helper для проверки платежа.' if reason else (
         f'Подписка «{tb.SUBSCRIPTION_TIERS[data["tier_id"]]["title"]}» активирована. Доступ обновлён в боте и miniapp.'
     )
+    from html import escape
+
     for target in {message.from_user.id, *tb.ADMIN_IDS}:
         try:
             if target == message.from_user.id:
-                await tb.bot.send_message(target, text)
+                buyer_text = escape(text)
+                keyboard = None
+                if not reason and data['source'] == 'bot':
+                    buyer_text += tb.get_tier_upsell_text(data['tier_id'])
+                    keyboard = tb.get_tier_upsell_keyboard(data['tier_id'])
+                await tb.bot.send_message(target, buyer_text, parse_mode='HTML', reply_markup=keyboard)
             else:
-                from html import escape
                 from services.payment_notifications import buyer_label
-                await tb.bot.send_message(target, f'{escape(text)}\nПользователь: {buyer_label(tb, message.from_user.id)}\nПлатёж: <code>{escape(data["payment_id"])}</code>\nСумма: {payment.total_amount} Stars', parse_mode='HTML')
+                await tb.bot.send_message(target, f'{escape(text)}\nПользователь: {buyer_label(tb, message.from_user.id)}\nПлатёж: <code>{escape(data["payment_id"] or charge_id)}</code>\nСумма: {payment.total_amount} Stars', parse_mode='HTML')
         except Exception:
             tb.logger.exception('Could not deliver miniapp payment notification')
 
@@ -215,13 +269,11 @@ def grant_preserving_history(tb, user_id, tier_id, subject, method, price, old):
                           subject, persist=False)
     granted = tb.get_subscription(user_id)
     merged = {**(old or {}), **granted}
-    if active and old.get('tier') == tier_id and cfg.get('duration_days'):
+    same = active and old.get('tier') == tier_id and old.get('restricted_subject') == granted.get('restricted_subject')
+    if same and cfg.get('duration_days'):
         merged['expires'] = max(old['expires'] or time.time(), time.time()) + cfg['duration_days'] * 86400
         if cfg.get('ai_limit_type') == 'period':
             merged['miniapp_ai_bonus'] = old.get('miniapp_ai_bonus', 0) + cfg['ai_limit']
-    elif not active or tb.SUBSCRIPTION_TIERS.get((old or {}).get('tier'), {}).get('ai_limit_type') != 'period':
-        merged['miniapp_ai_period_start'] = (old or {}).get('ai_used_period', 0)
-        merged['miniapp_ai_bonus'] = 0
     else:
         merged['miniapp_ai_period_start'] = (old or {}).get('ai_used_period', 0)
         merged['miniapp_ai_bonus'] = 0

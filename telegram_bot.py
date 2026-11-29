@@ -600,9 +600,9 @@ def get_referral_status_text(user_id: int) -> str:
         f"Осталось бесплатных заходов без рефералов: <b>{remaining_free}</b>\n\n"
         f"💎 Не хочешь ждать друзей? Открой доступ сразу оплатой!\n\n"
         f"🔥 Самые выгодные варианты — «{SUBSCRIPTION_TIERS[21]['short']}» за "
-        f"{SUBSCRIPTION_TIERS[21]['price_rub']}₽ или «{SUBSCRIPTION_TIERS[26]['short']}» за "
-        f"{SUBSCRIPTION_TIERS[26]['price_rub']}₽ ({SUBSCRIPTION_TIERS[26]['badge']}).\n\n"
-        f"Также доступна подписка от {cheapest_gated3_tier()['price_rub']}₽. "
+        f"{SUBSCRIPTION_TIERS[21]['price_stars']}⭐ или «{SUBSCRIPTION_TIERS[26]['short']}» за "
+        f"{SUBSCRIPTION_TIERS[26]['price_stars']}⭐ ({SUBSCRIPTION_TIERS[26]['badge']}).\n\n"
+        f"Также доступна подписка от {cheapest_gated3_tier()['price_stars']}⭐. "
         "Жми «💎 Открыть доступ без рефералов» ниже.\n\n"
         "🌐 А ещё рекомендуем пользоваться @Medical_vpn_bot — жми «🚀 Запустить Medical_vpn_bot» ниже."
     )
@@ -924,7 +924,7 @@ def get_referral_reminder_broadcast_text() -> str:
         f"{REFERRAL_FULL_ACCESS_THRESHOLD} новых друзей КАЖДЫЙ МЕСЯЦ — открой «👥 Пригласить "
         "друзей» в главном меню, посмотри свой прогресс за этот месяц и отправь ссылку.\n\n"
         f"💎 Не хочешь ждать друзей? Открой доступ сразу оплатой — подписки от "
-        f"{cheapest['price_rub']}₽/{cheapest['price_stars']}⭐. Жми «💎 Подписка» в главном меню."
+        f"{cheapest['price_stars']}⭐. Жми «💎 Подписка» в главном меню."
     )
 
 def get_referral_reminder_broadcast_keyboard():
@@ -942,8 +942,8 @@ def get_discount_promo_broadcast_text() -> str:
         f"🔥 <b>Скидка {int(DISCOUNT_RATE * 100)}% специально для тебя!</b>\n{DIVIDER}\n\n"
         "Ты ещё не пригласил друзей и пока не открыл доступ к боту — специально для тебя разовая "
         f"скидка {int(DISCOUNT_RATE * 100)}% на два самых выгодных тарифа:\n\n"
-        f"{t21['emoji']} «{t21['title']}» — <s>{t21['price_rub']}₽</s> <b>{discount_price(t21['price_rub'])}₽</b>\n"
-        f"{t26['emoji']} «{t26['title']}» — <s>{t26['price_rub']}₽</s> <b>{discount_price(t26['price_rub'])}₽</b>\n\n"
+        f"{t21['emoji']} «{t21['title']}» — <s>{t21['price_stars']}⭐</s> <b>{discount_price(t21['price_stars'])}⭐</b>\n"
+        f"{t26['emoji']} «{t26['title']}» — <s>{t26['price_stars']}⭐</s> <b>{discount_price(t26['price_stars'])}⭐</b>\n\n"
         "Жми на кнопку ниже, чтобы забрать скидку — предложение разовое!"
     )
 
@@ -952,7 +952,7 @@ def get_discount_promo_broadcast_keyboard():
     for t in DISCOUNT_PROMO_TIER_IDS:
         cfg = SUBSCRIPTION_TIERS[t]
         builder.button(
-            text=f"{cfg['emoji']} {cfg['short']} — {discount_price(cfg['price_rub'])}₽ со скидкой",
+            text=f"{cfg['emoji']} {cfg['short']} — {discount_price(cfg['price_stars'])}⭐ со скидкой",
             callback_data=f"sub_discount:{t}"
         )
     builder.adjust(1)
@@ -1363,7 +1363,7 @@ def get_support_announcement_keyboard():
 
 def get_subscription_announcement_text() -> str:
     tier_lines = "\n".join(
-        f"{cfg['emoji']} <b>{cfg['price_rub']}₽ / {cfg['price_stars']}⭐</b> — {cfg['short']}"
+        f"{cfg['emoji']} <b>{cfg['price_stars']}⭐</b> — {cfg['short']}"
         for cfg in ACTIVE_SUBSCRIPTION_TIERS.values()
     )
     return (
@@ -1407,7 +1407,7 @@ def get_ai_announcement_keyboard():
 
 def get_anatomy_announcement_text() -> str:
     tier_lines = " или ".join(
-        f"«{cfg['emoji']} {cfg['title']}» ({cfg['price_rub']}₽)"
+        f"«{cfg['emoji']} {cfg['title']}» ({cfg['price_stars']}⭐)"
         for cfg in ACTIVE_SUBSCRIPTION_TIERS.values()
         if cfg.get("anatomy")
     )
@@ -2009,11 +2009,11 @@ def get_exam_access_keyboard(back: str, *, user_id: int, subject: str):
     builder = InlineKeyboardBuilder()
     add_study_trial_buttons(builder, user_id, subject)
     bundle_id = access.ANATOMY_HISTOLOGY_TIER_ID
-    builder.button(style="primary", text=f"Анатомия и гистология на 14 дней · {SUBSCRIPTION_TIERS[bundle_id]['price_rub']} ₽",
+    builder.button(style="primary", text=f"Анатомия и гистология на 14 дней · {SUBSCRIPTION_TIERS[bundle_id]['price_stars']} ⭐",
                    callback_data=f"sub_tier:{bundle_id}")
     if subject == "anatomy_tests":
         test_id = access.ANATOMY_TEST_TIER_ID
-        builder.button(text=f"Тесты по анатомии на 7 дней · {SUBSCRIPTION_TIERS[test_id]['price_rub']} ₽",
+        builder.button(text=f"Тесты по анатомии на 7 дней · {SUBSCRIPTION_TIERS[test_id]['price_stars']} ⭐",
                        callback_data=f"sub_tier:{test_id}")
     if subject != "anatomy":
         builder.button(text="👥 Пригласить однокурсников", callback_data="referral_info")
@@ -2023,10 +2023,13 @@ def get_exam_access_keyboard(back: str, *, user_id: int, subject: str):
 
 @dp.callback_query(F.data.regexp(r"^study_trial:(anatomy|anatomy_tests|histology)$"))
 async def cb_study_trial(callback: CallbackQuery):
-    from services.content_access import enter
+    from services.content_access import anatomy_maintenance_active, enter
 
     subject = callback.data.split(":")[1]
     user_id = callback.from_user.id
+    if subject == "anatomy" and anatomy_maintenance_active(sys.modules['telegram_bot'], user_id):
+        await cb_anatomy_root(callback)
+        return
     if not enter(sys.modules['telegram_bot'], user_id, subject)['allowed']:
         await callback.answer("Пробный доступ закончился", show_alert=True)
         await safe_edit_text(callback.message, get_exam_access_title(user_id, subject), parse_mode="HTML",
@@ -2155,8 +2158,8 @@ def get_main_menu(user_id: int = None):
 
 
 def get_main_menu_subscription_label() -> str:
-    price = cheapest_active_tier()["price_rub"]
-    return f"💎 Подписка от {price}₽ — без рефералов"
+    price = cheapest_active_tier()["price_stars"]
+    return f"💎 Подписка от {price}⭐ — без рефералов"
 
 
 def get_main_menu_text(user_id: int = None, greeting: str = "🏠 <b>Главное меню</b>") -> str:
@@ -2616,8 +2619,8 @@ def get_chemistry_tickets_locked_text() -> str:
     return (
         f"🎫 <b>Билеты по химии</b>\n{DIVIDER}\n\n"
         f"Раздел закрыт дополнительным условием: нужно {REFERRAL_FULL_ACCESS_THRESHOLD} "
-        f"реферала в этом месяце или подписка от 89₽ (например, «{cheapest['emoji']} {cheapest['title']}» за "
-        f"{cheapest['price_rub']}₽ / {cheapest['price_stars']}⭐) — обычного доступа к Химии для "
+        f"реферала в этом месяце или подписка за Stars (например, «{cheapest['emoji']} {cheapest['title']}» за "
+        f"{cheapest['price_stars']}⭐) — обычного доступа к Химии для "
         "билетов недостаточно.\n\n"
         "Пригласи друзей или оформи подписку, чтобы открыть раздел."
     )
@@ -3761,10 +3764,10 @@ async def grant_subscription_and_notify_buyer(
     сообщение об активации + апсейл на следующий тариф. method различает источник для
     статистики платежей: "stars"/"rubles" — реальная подтверждённая оплата, "rubles_manual" —
     ручная выдача админом (например, бесплатно другу) и в выручку не считается."""
-    if tier_id in (access.ANATOMY_TEST_TIER_ID, access.ANATOMY_HISTOLOGY_TIER_ID):
-        from web_api.subscriptions import grant_preserving_history
+    if method in ("rubles", "stars"):
+        from web_api.subscriptions import _persist, grant_preserving_history
         grant_preserving_history(sys.modules[__name__], target_id, tier_id, subject, method, price, get_subscription(target_id))
-        save_stats()
+        await _persist(sys.modules[__name__])
     else:
         grant_subscription(target_id, tier_id, method, price, subject)
     cfg = SUBSCRIPTION_TIERS[tier_id]
@@ -3862,12 +3865,11 @@ def get_tier_upsell_text(tier_id: int) -> str:
     if nxt_id is None:
         return ""
     nxt = SUBSCRIPTION_TIERS[nxt_id]
-    diff_rub = nxt["price_rub"] - cfg["price_rub"]
     diff_stars = nxt["price_stars"] - cfg["price_stars"]
     return (
         f"\n\n💡 <b>Выгоднее:</b> тариф «{nxt['emoji']} {nxt['title']}» — всего на "
-        f"<b>{diff_rub}₽ / {diff_stars}⭐</b> дороже (<b>{nxt['price_rub']}₽ / {nxt['price_stars']}⭐</b> "
-        f"вместо {cfg['price_rub']}₽), а даёт: {nxt['benefits'][0].lower()}."
+        f"<b>{diff_stars}⭐</b> дороже (<b>{nxt['price_stars']}⭐</b> "
+        f"вместо {cfg['price_stars']}⭐), а даёт: {nxt['benefits'][0].lower()}."
     )
 
 def get_tier_upsell_keyboard(tier_id: int):
@@ -3876,7 +3878,7 @@ def get_tier_upsell_keyboard(tier_id: int):
         return None
     nxt = SUBSCRIPTION_TIERS[nxt_id]
     builder = InlineKeyboardBuilder()
-    builder.button(text=f"⬆️ Перейти на «{nxt['short']}» за {nxt['price_rub']}₽", callback_data=f"sub_tier:{nxt_id}")
+    builder.button(text=f"⬆️ Перейти на «{nxt['short']}» за {nxt['price_stars']}⭐", callback_data=f"sub_tier:{nxt_id}")
     return builder.as_markup()
 
 def get_subscription_menu_text(user_id: int) -> str:
@@ -3900,8 +3902,8 @@ def get_subscription_menu_text(user_id: int) -> str:
     best21, best26 = SUBSCRIPTION_TIERS[21], SUBSCRIPTION_TIERS[26]
     lines.append(
         "🏆 <b>ТОП-2 предложения:</b>\n"
-        f"👉 «{best21['emoji']} {best21['title']}» — {best21['price_rub']}₽, "
-        f"или «{best26['emoji']} {best26['title']}» — {best26['price_rub']}₽ — закрывает всё сразу! 🔥\n"
+        f"👉 «{best21['emoji']} {best21['title']}» — {best21['price_stars']}⭐, "
+        f"или «{best26['emoji']} {best26['title']}» — {best26['price_stars']}⭐ — закрывает всё сразу! 🔥\n"
     )
     for tier_id, cfg in sorted_active_tiers():
         if cfg.get("badge"):
@@ -3920,7 +3922,7 @@ def get_subscription_menu_keyboard():
     for tier_id, cfg in sorted_active_tiers():
         badge = f"{cfg['badge']} — " if cfg.get("badge") else ""
         builder.button(
-            text=f"{badge}{cfg['emoji']} {cfg['short']} — {cfg['price_rub']}₽/{cfg['price_stars']}⭐",
+            text=f"{badge}{cfg['emoji']} {cfg['short']} — {cfg['price_stars']}⭐",
             callback_data=f"sub_tier:{tier_id}",
             style=_tier_button_style(cfg),
         )
@@ -3999,7 +4001,7 @@ def get_subscription_course_tiers_keyboard(course: str, user_id: int | None = No
         cfg = _subscription_quote(tier_id, user_id)
         badge = f"{cfg['badge']} — " if cfg.get("badge") else ""
         builder.button(
-            text=f"{badge}{cfg['emoji']} {cfg['short']} — {cfg['price_rub']}₽/{cfg['price_stars']}⭐",
+            text=f"{badge}{cfg['emoji']} {cfg['short']} — {cfg['price_stars']}⭐",
             callback_data=f"sub_tier:{tier_id}",
             style=_tier_button_style(cfg),
         )
@@ -4025,7 +4027,7 @@ def get_sub_tier_text(tier_id: int, user_id: int | None = None) -> str:
     for b in cfg["benefits"]:
         lines.append(f"• {b}")
     lines.append(f"\nЦена: {get_tier_price_line(cfg)}")
-    if cfg["price_rub"] != SUBSCRIPTION_TIERS[tier_id]["price_rub"] or cfg["price_stars"] != SUBSCRIPTION_TIERS[tier_id]["price_stars"]:
+    if cfg["price_stars"] != SUBSCRIPTION_TIERS[tier_id]["price_stars"]:
         lines.append("Стоимость недельного доступа зачтена при оплате в той же валюте.")
     if upsell := get_tier_upsell_text(tier_id):
         lines.append("\n" + upsell.lstrip("\n"))
@@ -4045,10 +4047,6 @@ def get_sub_tier_keyboard(tier_id: int, user_id: int | None = None):
         builder.adjust(1)
     else:
         builder.button(style="primary", text=f"⭐ Оплатить {cfg['price_stars']} звёзд", callback_data=f"buy_sub_stars:{tier_id}")
-        from services.payments.runtime import available as sbp_available
-        if sbp_available(sys.modules[__name__]):
-            builder.button(style="success", text=f"🏦 СБП {cfg['price_rub']}₽ — автоматически", callback_data=f"buy_sub_sbp:{tier_id}")
-        builder.button(text=f"💵 Оплатить {cfg['price_rub']}₽", callback_data=f"buy_sub_rubles:{tier_id}")
         builder.adjust(1)
     nxt_kb = get_tier_upsell_keyboard(tier_id)
     if nxt_kb:
@@ -4062,13 +4060,6 @@ def get_sub_subject_keyboard(tier_id: int, subject: str):
     builder.button(
         style="primary", text=f"⭐ Оплатить {cfg['price_stars']} звёзд",
         callback_data=f"buy_sub_stars_subj:{tier_id}:{subject}"
-    )
-    from services.payments.runtime import available as sbp_available
-    if sbp_available(sys.modules[__name__]):
-        builder.button(style="success", text=f"🏦 СБП {cfg['price_rub']}₽ — автоматически", callback_data=f"buy_sub_sbp:{tier_id}:{subject}")
-    builder.button(
-        text=f"💵 Оплатить {cfg['price_rub']}₽",
-        callback_data=f"buy_sub_rubles_subj:{tier_id}:{subject}"
     )
     builder.adjust(1)
     builder.row(InlineKeyboardButton(text="🔙 Назад", callback_data=f"sub_tier:{tier_id}"))
@@ -4104,30 +4095,30 @@ def get_sub_rubles_keyboard(tier_id: int, subject: str | None = None, price: int
 async def send_subscription_stars_invoice(
     chat_id: int, tier_id: int, subject: str | None = None, discount: bool = False
 ) -> None:
-    cfg = SUBSCRIPTION_TIERS[tier_id]
-    price_stars = discount_price(cfg["price_stars"]) if discount else access.subscription_price(chat_id, tier_id, "stars")
-    subject_line = f" ({SUBJECT_TITLES[subject]})" if subject else ""
-    discount_line = " — скидка 10%" if discount else ""
-    payload = f"sub_stars_{tier_id}_{subject or '-'}_{chat_id}_{int(time.time())}"
-    if not discount and tier_id in (access.ANATOMY_TEST_TIER_ID, access.ANATOMY_HISTOLOGY_TIER_ID, access.WINTER_TIER_ID):
-        from web_api.subscriptions import BOT_PREFIX, make_payload
-        payload, _ = make_payload(sys.modules[__name__], chat_id, tier_id, subject, prefix=BOT_PREFIX, amount=price_stars)
-    await bot.send_invoice(
-        chat_id=chat_id,
-        title=f"Подписка: {cfg['title']}{subject_line}{discount_line}",
-        description=f"VMEDA_examen_bot — подписка «{cfg['title']}»{subject_line}{discount_line}. Доступ откроется сразу после оплаты.",
-        payload=payload,
-        provider_token="",
-        currency="XTR",
-        prices=[LabeledPrice(label=cfg["title"], amount=price_stars)],
-    )
+    from web_api.subscriptions import BOT_PREFIX, invoice_fields
+
+    amount = discount_price(SUBSCRIPTION_TIERS[tier_id]["price_stars"]) if discount else None
+    _, fields = invoice_fields(sys.modules[__name__], chat_id, tier_id, subject, prefix=BOT_PREFIX, amount=amount)
+    fields["prices"] = [LabeledPrice(**price) for price in fields["prices"]]
+    await bot.send_invoice(chat_id=chat_id, **fields)
+
+
+async def _send_checkout_invoice(callback: CallbackQuery, tier_id: int, subject=None, *, discount=False):
+    from aiogram.exceptions import TelegramAPIError
+
+    try:
+        await send_subscription_stars_invoice(callback.from_user.id, tier_id, subject, discount)
+    except (TelegramAPIError, ValueError):
+        logger.warning("Stars invoice creation failed tier=%s", tier_id)
+        await callback.message.answer("Не удалось создать счёт Stars. Попробуй ещё раз или напиши /paysupport.")
+
 
 def get_discount_offer_text(tier_id: int) -> str:
     cfg = SUBSCRIPTION_TIERS[tier_id]
     lines = [
         f"🔥 <b>Скидка {int(DISCOUNT_RATE * 100)}% — специально для тебя!</b>\n{DIVIDER}\n",
         f"{cfg['emoji']} <b>{cfg['title']}</b>\n",
-        f"Цена со скидкой: <b>{discount_price(cfg['price_rub'])}₽</b> <s>{cfg['price_rub']}₽</s> / "
+        "Цена со скидкой: "
         f"<b>{discount_price(cfg['price_stars'])}⭐</b> <s>{cfg['price_stars']}⭐</s>\n",
     ]
     lines += [f"• {b}" for b in cfg["benefits"]]
@@ -4140,10 +4131,6 @@ def get_discount_offer_keyboard(tier_id: int):
     builder.button(
         style="primary", text=f"⭐ Оплатить {discount_price(cfg['price_stars'])} звёзд",
         callback_data=f"buy_sub_stars_discount:{tier_id}"
-    )
-    builder.button(
-        text=f"💵 Оплатить {discount_price(cfg['price_rub'])}₽",
-        callback_data=f"buy_sub_rubles_discount:{tier_id}"
     )
     builder.adjust(1)
     builder.row(InlineKeyboardButton(text="🔙 Назад", callback_data="subscription_menu"))
@@ -4210,15 +4197,11 @@ def _bot_subscription_purchase_reason(user_id, tier_id, subject=None, *, settlin
     from web_api.subscriptions import purchase_reason, validate_tier
 
     tb = sys.modules[__name__]
-    current = get_subscription(user_id) or {}
     try:
         validate_tier(tb, tier_id, subject, settling=settling)
-        protected_tiers = (access.ANATOMY_TEST_TIER_ID, access.ANATOMY_HISTOLOGY_TIER_ID)
-        if tier_id in (*protected_tiers, access.WINTER_TIER_ID, 23, 29) or current.get('tier') in protected_tiers:
-            return purchase_reason(tb, user_id, tier_id, subject, settling=settling)
+        return purchase_reason(tb, user_id, tier_id, subject, settling=settling)
     except ValueError as exc:
         return str(exc)
-    return None
 
 
 @dp.callback_query(F.data.regexp(r"^(sub_tier|announce_offer):[0-9]+$"))
@@ -4286,7 +4269,7 @@ async def cb_buy_sub_stars(callback: CallbackQuery):
         await callback.answer(reason, show_alert=True)
         return
     await callback.answer()
-    await send_subscription_stars_invoice(callback.from_user.id, tier_id)
+    await _send_checkout_invoice(callback, tier_id)
 
 @dp.callback_query(F.data.startswith("buy_sub_stars_subj:"))
 async def cb_buy_sub_stars_subj(callback: CallbackQuery):
@@ -4302,33 +4285,13 @@ async def cb_buy_sub_stars_subj(callback: CallbackQuery):
         await callback.answer(reason, show_alert=True)
         return
     await callback.answer()
-    await send_subscription_stars_invoice(callback.from_user.id, tier_id, subject)
+    await _send_checkout_invoice(callback, tier_id, subject)
 
 @dp.callback_query(F.data.startswith("buy_sub_sbp:"))
 async def cb_buy_sub_sbp(callback: CallbackQuery):
-    from services.payments.runtime import runtime
-    service = runtime(sys.modules[__name__])
-    await callback.answer()
-    if not service:
-        await callback.message.answer("СБП временно недоступна. Stars и перевод на карту остаются доступны.")
-        return
-    try:
-        parts = callback.data.split(":")
-        row = await service.checkout(callback.from_user.id, int(parts[1]), parts[2] if len(parts) == 3 else None,
-                                     "bot_" + callback.id, "bot")
-    except Exception as exc:
-        logger.warning("SBP checkout unavailable source=bot error_type=%s", type(exc).__name__)
-        await callback.message.answer("Не удалось подтвердить создание счёта СБП. Проверь историю или напиши @vmeda_helper. Доступ не изменён.")
-        return
-    if row['state'] in ('applied', 'review', 'resolved_keep'):
-        await callback.message.answer('Оплата уже подтверждена. Подписка активирована.' if row['state'] == 'applied' else 'Оплата подтверждена. Решение по доступу доступно через @vmeda_helper. Повторно платить не нужно.')
-        return
-    builder = InlineKeyboardBuilder()
-    builder.button(style="success", text=f"🏦 Оплатить СБП {row['amount_minor'] // 100}₽", url=service.checkout_url(row))
-    builder.button(text="🔄 Проверить оплату", callback_data="check_sbp:" + row['id'])
-    builder.button(text="🔙 Подписки", callback_data="subscription_menu")
-    builder.adjust(1)
-    await callback.message.answer("Счёт СБП готов. После оплаты подписка включится автоматически в боте и miniapp. Не нужно присылать чек.\nПлатёж: " + row['id'], reply_markup=builder.as_markup())
+    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+
+    await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
 
 
 @dp.callback_query(F.data == "sbp_history")
@@ -4338,7 +4301,7 @@ async def cb_sbp_history(callback: CallbackQuery):
     await callback.answer()
     rows = service.ledger.history(callback.from_user.id, limit=8) if service else []
     if not rows:
-        await callback.message.answer("Платежей СБП пока нет. Stars и перевод на карту доступны в подписках.")
+        await callback.message.answer("Платежей СБП пока нет. Новые подписки можно оплатить через Stars.")
         return
     lines = ["🏦 Мои платежи СБП"]
     builder = InlineKeyboardBuilder()
@@ -4349,8 +4312,9 @@ async def cb_sbp_history(callback: CallbackQuery):
             label = 'оплачено, заказ подтверждён'
         lines.append(f"\n{row['amount_minor']/100:g}₽ · {product} · {label}\n{row['id']}")
         checkout_url = service.checkout_url(row)
-        if row['state'] == 'pending' and checkout_url:
-            builder.button(text=f"СБП {row['amount_minor']/100:g}₽ · продолжить", url=checkout_url)
+        if row['state'] == 'pending':
+            if row.get('kind') == 'badge' and checkout_url:
+                builder.button(text=f"СБП {row['amount_minor']/100:g}₽ · продолжить", url=checkout_url)
             builder.button(text="Проверить " + row['id'][-6:], callback_data='check_sbp:' + row['id'])
     builder.button(text="🔙 Подписки", callback_data="subscription_menu")
     builder.adjust(1)
@@ -4377,50 +4341,17 @@ async def cb_check_sbp(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("buy_sub_rubles:"))
 async def cb_buy_sub_rubles(callback: CallbackQuery):
-    tier_id = int(callback.data.split(":")[1])
-    if tier_id not in SUBSCRIPTION_TIERS:
-        await callback.answer("Тариф не найден", show_alert=True)
-        return
-    if tier_id not in ACTIVE_SUBSCRIPTION_TIERS:
-        await callback.answer("Этот тариф больше не продаётся", show_alert=True)
-        return
-    user_id = callback.from_user.id
-    if reason := _bot_subscription_purchase_reason(user_id, tier_id):
-        await callback.answer(reason, show_alert=True)
-        return
-    price = access.subscription_price(user_id, tier_id, 'rubles')
-    await callback.answer()
-    await safe_edit_text(
-        callback.message,
-        get_sub_rubles_message_text(tier_id, price=price),
-        parse_mode="HTML",
-        reply_markup=get_sub_rubles_keyboard(tier_id, price=price),
-        disable_web_page_preview=True,
-    )
-    await notify_admins_of_payment_request(tier_id, user_id, callback.from_user, price=price)
+    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+
+    await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
+
 
 @dp.callback_query(F.data.startswith("buy_sub_rubles_subj:"))
 async def cb_buy_sub_rubles_subj(callback: CallbackQuery):
-    _, tier_id_raw, subject = callback.data.split(":")
-    tier_id = int(tier_id_raw)
-    if tier_id not in SUBSCRIPTION_TIERS or subject not in SUBJECT_TITLES:
-        await callback.answer("Тариф не найден", show_alert=True)
-        return
-    if tier_id not in ACTIVE_SUBSCRIPTION_TIERS:
-        await callback.answer("Этот тариф больше не продаётся", show_alert=True)
-        return
-    if reason := _bot_subscription_purchase_reason(callback.from_user.id, tier_id, subject):
-        await callback.answer(reason, show_alert=True)
-        return
-    await callback.answer()
-    await safe_edit_text(
-        callback.message,
-        get_sub_rubles_message_text(tier_id, subject),
-        parse_mode="HTML",
-        reply_markup=get_sub_rubles_keyboard(tier_id, subject),
-        disable_web_page_preview=True,
-    )
-    await notify_admins_of_payment_request(tier_id, callback.from_user.id, callback.from_user, subject)
+    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+
+    await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
+
 
 @dp.callback_query(F.data.startswith("sub_discount:"))
 async def cb_sub_discount(callback: CallbackQuery):
@@ -4453,30 +4384,14 @@ async def cb_buy_sub_stars_discount(callback: CallbackQuery):
         await callback.answer(reason, show_alert=True)
         return
     await callback.answer()
-    await send_subscription_stars_invoice(callback.from_user.id, tier_id, discount=True)
+    await _send_checkout_invoice(callback, tier_id, discount=True)
 
 @dp.callback_query(F.data.startswith("buy_sub_rubles_discount:"))
 async def cb_buy_sub_rubles_discount(callback: CallbackQuery):
-    tier_id = int(callback.data.split(":")[1])
-    if tier_id not in SUBSCRIPTION_TIERS:
-        await callback.answer("Тариф не найден", show_alert=True)
-        return
-    if tier_id not in ACTIVE_SUBSCRIPTION_TIERS:
-        await callback.answer("Этот тариф больше не продаётся", show_alert=True)
-        return
-    if reason := _bot_subscription_purchase_reason(callback.from_user.id, tier_id):
-        await callback.answer(reason, show_alert=True)
-        return
-    await callback.answer()
-    price = discount_price(SUBSCRIPTION_TIERS[tier_id]["price_rub"])
-    await safe_edit_text(
-        callback.message,
-        get_sub_rubles_message_text(tier_id, price=price),
-        parse_mode="HTML",
-        reply_markup=get_sub_rubles_keyboard(tier_id, price=price),
-        disable_web_page_preview=True,
-    )
-    await notify_admins_of_payment_request(tier_id, callback.from_user.id, callback.from_user, price=price)
+    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+
+    await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
+
 
 @dp.callback_query(F.data.startswith("admin_confirm_sub:"))
 async def cb_admin_confirm_sub(callback: CallbackQuery):
@@ -4545,47 +4460,33 @@ async def cb_admin_reject_sub(callback: CallbackQuery):
 
 @dp.pre_checkout_query()
 async def handle_pre_checkout(pre_checkout_query) -> None:
-    """Проверяет payload/тариф/сумму НЕПОСРЕДСТВЕННО перед оплатой, а не только доверяет тому, что
-    сам инвойс когда-то был создан правильно (send_subscription_stars_invoice формирует payload/
-    цену из живого SUBSCRIPTION_TIERS в момент выставления счёта — но между выставлением и оплатой
-    тариф теоретически мог быть снят с продажи админом/деплоем, а сумма — не совпасть с ожидаемой
-    из-за бага при формировании инвойса; отклонить здесь дешевле и безопаснее, чем молча выдать
-    несоответствующую payload'у подписку в handle_successful_payment)."""
-    payload = pre_checkout_query.invoice_payload or ""
-    from web_api.subscriptions import BOT_PREFIX, PREFIX, pre_checkout
-    if payload.startswith((PREFIX, BOT_PREFIX)):
+    from web_api.subscriptions import BOT_PREFIX, LEGACY_PREFIX, PREFIX, pre_checkout
+
+    if (pre_checkout_query.invoice_payload or "").startswith((PREFIX, BOT_PREFIX, LEGACY_PREFIX)):
         await pre_checkout(sys.modules[__name__], pre_checkout_query)
         return
-    if payload.startswith("sub_stars_"):
-        parts = payload.split("_")
-        try:
-            tier_id = int(parts[2])
-        except (IndexError, ValueError):
-            await pre_checkout_query.answer(ok=False, error_message="Некорректные данные платежа — попробуй оформить подписку заново.")
-            return
-        cfg = SUBSCRIPTION_TIERS.get(tier_id)
-        if cfg is None or cfg.get("retired"):
-            await pre_checkout_query.answer(ok=False, error_message="Этот тариф больше не продаётся — выбери другой в разделе «Подписка».")
-            return
-        subject = parts[3] if len(parts) > 3 and parts[3] != "-" else None
-        if reason := _bot_subscription_purchase_reason(pre_checkout_query.from_user.id, tier_id, subject):
-            await pre_checkout_query.answer(ok=False, error_message=reason)
-            return
-        expected_prices = {cfg["price_stars"], discount_price(cfg["price_stars"])}
-        if pre_checkout_query.total_amount not in expected_prices:
-            logger.error(
-                "pre_checkout_query: сумма %s не совпадает с ожидаемой ценой тарифа %s (%s), payload=%s",
-                pre_checkout_query.total_amount, tier_id, expected_prices, payload,
-            )
-            await pre_checkout_query.answer(ok=False, error_message="Сумма платежа не совпадает с ценой тарифа — попробуй оформить подписку заново.")
-            return
     await pre_checkout_query.answer(ok=True)
+
+
+@dp.message(Command("paysupport"))
+async def cmd_paysupport(message: Message):
+    from web_api.subscriptions import SUPPORT_URL
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Написать в поддержку VMEDA", url=SUPPORT_URL)
+    builder.button(text="История платежей СБП", callback_data="sbp_history")
+    await message.answer(
+        "<b>Помощь с оплатой</b>\n\nЕсли доступ после оплаты не появился или нужен возврат, "
+        "напиши в поддержку. Укажи тариф, дату, сумму и номер платежа, если он есть.",
+        parse_mode="HTML", reply_markup=builder.adjust(1).as_markup(),
+    )
+
 
 @dp.message(F.successful_payment)
 async def handle_successful_payment(message: Message):
     payment = message.successful_payment
-    from web_api.subscriptions import BOT_PREFIX, PREFIX, successful_payment
-    if (payment.invoice_payload or "").startswith((PREFIX, BOT_PREFIX)):
+    from web_api.subscriptions import BOT_PREFIX, LEGACY_PREFIX, PREFIX, successful_payment
+    if (payment.invoice_payload or "").startswith((PREFIX, BOT_PREFIX, LEGACY_PREFIX)):
         await successful_payment(sys.modules[__name__], message)
         return
     stars = payment.total_amount
@@ -4609,34 +4510,6 @@ async def handle_successful_payment(message: Message):
             "user_id": message.from_user.id, "stars": stars, "payload": payload, "at": time.time(),
         }
         save_stats()
-
-    if payload.startswith("sub_stars_"):
-        parts = payload.split("_")
-        tier_id = int(parts[2])
-        subject = parts[3] if len(parts) > 3 and parts[3] != "-" else None
-        cfg = SUBSCRIPTION_TIERS[tier_id]
-        user_id = message.from_user.id
-        if reason := _bot_subscription_purchase_reason(user_id, tier_id, subject, settling=True):
-            if charge_id:
-                stats['processed_payment_charge_ids'][charge_id].update(status='review', reason=reason, tier=tier_id)
-            stats['subscription_purchase_log'].append({'user_id': user_id, 'tier': tier_id,
-                'method': 'stars', 'price': stars, 'ts': time.time(), 'status': 'review'})
-            save_stats()
-            await message.answer("Оплата получена. Текущий доступ сохранён. Напиши @vmeda_helper для проверки платежа.")
-            return
-        await grant_subscription_and_notify_buyer(message.from_user.id, tier_id, "stars", stars, subject)
-        user = message.from_user
-        for admin_id in ADMIN_IDS:
-            try:
-                await bot.send_message(
-                    admin_id,
-                    f"💎 <b>Новая подписка звёздами!</b>\n\n«{cfg['title']}» ({stars} ⭐) — "
-                    f"{html.escape(user.full_name)} (ID <code>{user.id}</code>)",
-                    parse_mode="HTML"
-                )
-            except Exception:
-                logger.exception("Не удалось уведомить админа %s о подписке", admin_id)
-        return
 
     stats["donations_stars_total"] += stars
     stats["donations_stars_count"] += 1
@@ -6413,6 +6286,7 @@ async def setup_bot_commands() -> None:
         BotCommand(command="start", description="Начать работу с ботом"),
         BotCommand(command="random", description="Получить случайный билет"),
         BotCommand(command="help", description="Помощь и инструкция"),
+        BotCommand(command="paysupport", description="Помощь с оплатой и возвратом"),
     ]
     await bot.set_my_commands(default_commands, scope=BotCommandScopeDefault())
 

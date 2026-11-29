@@ -2,7 +2,7 @@
 import os
 from datetime import datetime, timezone
 
-from services.content_access import EXAM_TRIAL_CLOSED, can_visit
+from services.content_access import ANATOMY_MAINTENANCE_NOTICE, EXAM_TRIAL_CLOSED, anatomy_maintenance_active, can_visit
 from services.miniapp_testers import has_test_access
 
 PAID_SUBJECTS = frozenset({'biology', 'physics', 'chemistry', 'anatomy', 'histology'})
@@ -39,6 +39,9 @@ def subscription_required(tb, user_id, subject):
 
 
 def require_subject(tb, user_id, subject):
+    if subject == 'anatomy' and anatomy_maintenance_active(tb, user_id):
+        from fastapi import HTTPException
+        raise HTTPException(503, ANATOMY_MAINTENANCE_NOTICE)
     if subject == 'histology' and public_launch():
         require_exam_content(tb, user_id, subject)
         return
