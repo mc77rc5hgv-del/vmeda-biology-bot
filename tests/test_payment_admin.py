@@ -137,18 +137,18 @@ async def main():
     assert f"admin_broadcast_go:{draft.token}" in kb_data(cb_supp.message.edits[-1][1])
     print("7. payment admin can preview an announcement with its public buttons: OK")
 
-    # ---- 8. notify_admins_of_payment_request pings payment admins too, not just ADMIN_IDS ----
+    # ---- 8. an old purchase button cannot create another bank-transfer request ----
     tb.stats["subscriptions"].pop(str(buyer_id), None)
     sent_msgs.clear()
     cb_rub = FakeCB("buy_sub_rubles:21", uid=buyer_id)
     await tb.cb_buy_sub_rubles(cb_rub)
-    payer_requests = [(c, t, k) for c, t, k in sent_msgs if c == payer_id]
-    assert payer_requests, "payment admin must receive the one-tap confirm request too"
-    confirm_cb_data = payer_requests[0][2].inline_keyboard[0][0].callback_data
+    assert not sent_msgs and not cb_rub.message.edits
+    existing_request = tb.get_admin_payment_confirm_keyboard(21, buyer_id)
+    confirm_cb_data = existing_request.inline_keyboard[0][0].callback_data
     assert confirm_cb_data == f"admin_confirm_sub:21:{buyer_id}:-:129"
-    print("8. notify_admins_of_payment_request also notifies payment admins: OK")
+    print("8. legacy purchase button leaves bank transfer requests unchanged: OK")
 
-    # ---- 9. payment admin can tap confirm and actually grant the subscription ----
+    # ---- 9. payment admin can still confirm an already sent payment request ----
     sent_msgs.clear()
     cb_confirm = FakeCB(confirm_cb_data, uid=payer_id)
     await tb.cb_admin_confirm_sub(cb_confirm)
