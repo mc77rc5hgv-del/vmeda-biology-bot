@@ -322,6 +322,8 @@ export interface AccessStatus {
   testerAccess?: boolean;
   promoAccess?: boolean;
   subscriptionRequired?: boolean;
+  maintenance?: boolean;
+  canOpenAnatomyTests?: boolean;
   trialAvailable?: boolean;
   trialExpiresAt?: string | null;
   trialDurationHours?: number | null;
