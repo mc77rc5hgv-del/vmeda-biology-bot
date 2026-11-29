@@ -36,7 +36,7 @@ function ExamAccessContent({ scope, children }: { scope: ExamScope; children: Re
   const preview = useQuery({
     queryKey: ["study-preview"],
     queryFn: fetchStudyPreview,
-    enabled: Boolean(access.data && !access.data.canOpenSubject),
+    enabled: Boolean(access.data && !access.data.canOpenSubject && !access.data.maintenance),
   });
   const begin = useMutation({
     mutationFn: () => enterSubject(scope),
@@ -88,6 +88,8 @@ function ExamAccessContent({ scope, children }: { scope: ExamScope; children: Re
   const samples = !preview.data ? [] : scope === "histology" ? [preview.data.histology] : preview.data.anatomy;
   const bundle = preview.data?.bundle;
   const testPass = preview.data?.test_pass;
+  const testsLink = scope === "anatomy" && status.canOpenAnatomyTests
+    ? <Link className={styles.primary} to="/tests/anatomy">Открыть мои тесты по анатомии</Link> : null;
   return (
     <main className="screen">
       <Link className={styles.back} to={scope === "anatomy_tests" ? "/subjects/anatomy" : "/"}>
@@ -96,14 +98,20 @@ function ExamAccessContent({ scope, children }: { scope: ExamScope; children: Re
       <section className={styles.panel} aria-labelledby="exam-access-title">
         <span className={styles.mark}><Icon icon={status.trialAvailable ? Clock3 : LockKeyhole} size={22} /></span>
         <h1 id="exam-access-title">{title}</h1>
-        {status.trialAvailable ? (
+        {testsLink}
+        {status.maintenance ? (
+          <>
+            <p role="status"><strong>Технические работы.</strong> {status.lockedReason}</p>
+            <button type="button" className={styles.refresh} disabled={access.isFetching} onClick={() => void refresh()}>Проверить доступ</button>
+          </>
+        ) : status.trialAvailable ? (
           <>
             <p>Посмотри пример или открой всю анатомию и гистологию на {status.trialDurationHours ?? 12} часов. Один таймер для бота и Mini App, он начнётся по кнопке.</p>
             <button type="button" className={styles.secondary} aria-expanded={previewOpen} onClick={() => setPreviewOpen(value => !value)}>{example}</button>
             {previewOpen && (samples.length ? <StudyPreview samples={samples} /> : preview.isError
               ? <StateMessage title="Не удалось загрузить пример" onRetry={() => void preview.refetch()} />
               : <Skeleton height={140} radius="12px" />)}
-            <button type="button" className={styles.primary} disabled={begin.isPending} onClick={() => begin.mutate()}>
+            <button type="button" className={testsLink ? styles.secondary : styles.primary} disabled={begin.isPending} onClick={() => begin.mutate()}>
               {begin.isPending ? "Открываем…" : `Попробовать бесплатно на ${status.trialDurationHours ?? 12} часов`}
             </button>
             {begin.isError && <p role="alert">Не удалось открыть доступ. Попробуй ещё раз.</p>}
@@ -113,10 +121,10 @@ function ExamAccessContent({ scope, children }: { scope: ExamScope; children: Re
             <p><strong>Пробный доступ закончился.</strong> Ответы и работа над ошибками сохранены. Можно продолжить по подписке{scope === "anatomy" ? "." : " или пригласить двух однокурсников."}</p>
             <div className={styles.actions}>
               <Link className={styles.primary} to={subscriptionPath(scope, pathname, bundle?.id)}>
-                {bundle ? `Анатомия и гистология на 14 дней · ${bundle.price_rub} ₽` : "Выбрать подписку"}
+                {bundle ? `Анатомия и гистология на 14 дней · ${bundle.price_stars ?? bundle.price_rub} ⭐` : "Выбрать подписку"}
               </Link>
               {scope === "anatomy_tests" && testPass && <Link className={styles.secondary} to={subscriptionPath(scope, pathname, testPass.id)}>
-                Тесты по анатомии на 7 дней · {testPass.price_rub} ₽
+                Тесты по анатомии на 7 дней · {testPass.price_stars ?? testPass.price_rub} ⭐
               </Link>}
               {scope !== "anatomy" && <Link className={styles.secondary} to="/profile/referrals">Пригласить однокурсников</Link>}
             </div>

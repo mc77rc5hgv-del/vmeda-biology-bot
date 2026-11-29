@@ -238,6 +238,8 @@ interface AccessStatusWire {
   tester_access?: boolean;
   promo_access?: boolean;
   subscription_required?: boolean;
+  maintenance?: boolean;
+  can_open_anatomy_tests?: boolean;
   trial_available?: boolean;
   trial_expires_at?: string | null;
   trial_duration_hours?: number | null;
@@ -255,6 +257,8 @@ function toAccessStatus(wire: AccessStatusWire): AccessStatus {
     testerAccess: wire.tester_access ?? false,
     promoAccess: wire.promo_access ?? false,
     subscriptionRequired: wire.subscription_required ?? false,
+    maintenance: wire.maintenance ?? false,
+    canOpenAnatomyTests: wire.can_open_anatomy_tests ?? false,
     canOpenSubject: wire.can_open_subject,
     trialAvailable: wire.trial_available ?? false,
     trialExpiresAt: wire.trial_expires_at ?? null,
@@ -285,7 +289,7 @@ export interface StudySample {
   image_url?: string;
 }
 
-interface StudyOffer { id: number; price_rub: number }
+interface StudyOffer { id: number; price_rub: number; price_stars?: number }
 
 interface StudyPreviewData {
   anatomy: StudySample[];
@@ -934,7 +938,7 @@ export async function setLearningFlag(
 }
 
 export interface SubscriptionPlan {
-  id: number; title: string; short: string; price_stars: number; price_rub: number; card_transfer_url: string; duration_days: number | null;
+  id: number; title: string; short: string; price_stars: number; price_rub: number; card_transfer_url: string | null; duration_days: number | null;
   expires_at: string | null; benefits: string[]; badge: string | null; ai_limit: number | null;
   ai_period: string | null; subjects?: string[]; courses: number[]; unavailable_reason: string | null;
   anatomy_tests?: boolean; featured?: boolean; upgrade_credit_rub?: number; upgrade_credit_stars?: number;
@@ -952,13 +956,10 @@ export function fetchSubscriptionCatalog(): Promise<SubscriptionCatalog> {
 export function createSubscriptionInvoice(tierId: number, subject?: string): Promise<{url: string; payment_id: string}> {
   return apiFetch("/api/v1/subscriptions/invoice", {method: "POST", body: JSON.stringify({tier_id: tierId, subject})});
 }
-export function fetchSubscriptionPayment(id: string): Promise<{status: "processing" | "applied" | "review" | "failed" | "cancelled"}> {
+export function fetchSubscriptionPayment(id: string): Promise<{status: "processing" | "applied" | "review" | "resolved_keep" | "failed" | "cancelled"}> {
   return apiFetch(`/api/v1/subscriptions/payments/${encodeURIComponent(id)}`);
 }
 
-export function createSbpSubscription(tierId: number, requestKey: string, subject?: string): Promise<{url: string; payment_id: string; status?: string}> {
-  return apiFetch("/api/v1/subscriptions/sbp", {method: "POST", body: JSON.stringify({tier_id: tierId, subject, request_key: requestKey})});
-}
 export interface BillingPayment { id: string; tier_id: number; subject: string | null; amount_minor: number; created: number; state: string; reason: string | null; url: string | null }
 export function fetchBillingHistory(): Promise<{payments: BillingPayment[]}> {
   return apiFetch("/api/v1/subscriptions/history");
