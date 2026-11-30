@@ -30,8 +30,18 @@ import { clearStoredSessionToken, getStoredSessionToken, storeSessionToken } fro
 import { useAuthStore } from "./store";
 
 function expireSession() {
+  if (useAuthStore.getState().status === "blocked") return;
   clearStoredSessionToken();
   useAuthStore.getState().setFailed("Сессия истекла. Закрой приложение и открой его заново из бота.");
+}
+
+function handleAccessError(response: Response) {
+  if (response.status === 403 && response.headers.get("X-VMEDA-Account-Blocked") === "1") {
+    clearStoredSessionToken();
+    useAuthStore.getState().setBlocked();
+  } else if (response.status === 401) {
+    expireSession();
+  }
 }
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
@@ -74,7 +84,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   return deadlineFetch(`${API_BASE_URL}${path}`, {...init, headers}, async response => {
     if (!response.ok) {
-      if (response.status === 401) expireSession();
+      handleAccessError(response);
       notifySubscriptionRequired(response);
       let detail = response.statusText;
       try { const body = await response.json(); detail = body.detail ?? detail; } catch { /* non-JSON error */ }
@@ -91,7 +101,7 @@ export async function fetchAuthorizedBlob(url: string, signal?: AbortSignal): Pr
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const blob = await deadlineFetch(url, {headers, signal}, async response => {
     if (!response.ok) {
-      if (response.status === 401) expireSession();
+      handleAccessError(response);
       notifySubscriptionRequired(response);
       throw new ApiError(response.status, response.statusText);
     }
@@ -156,7 +166,7 @@ export async function authenticateWithTelegram(initData: string): Promise<AuthPr
     method: "POST",
     body: JSON.stringify({ init_data: initData }),
   });
-  storeSessionToken(body.session_token);
+  if (useAuthStore.getState().status !== "blocked") storeSessionToken(body.session_token);
   return {
     userId: body.user_id,
     firstName: body.first_name,
@@ -164,6 +174,10 @@ export async function authenticateWithTelegram(initData: string): Promise<AuthPr
     username: body.username,
     photoUrl: body.photo_url,
   };
+}
+
+export function checkSessionAccess(signal: AbortSignal): Promise<{active: boolean}> {
+  return apiFetch("/api/v1/auth/session", {signal});
 }
 
 export function hasStoredSession(): boolean {

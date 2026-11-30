@@ -4,7 +4,7 @@ import { HashRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
-import { ApiError, authenticateWithTelegram } from "./lib/apiClient";
+import { ApiError, authenticateWithTelegram, checkSessionAccess } from "./lib/apiClient";
 import { useAuthStore } from "./lib/store";
 import { getRawInitData, initTelegramApp, isInsideTelegram, normalizeTelegramLaunchHash } from "./lib/telegram";
 import "./styles/global.css";
@@ -46,8 +46,9 @@ async function authenticateOnBoot(): Promise<void> {
   }
   try {
     const profile = await authenticateWithTelegram(initData);
-    useAuthStore.getState().setAuthenticated(profile);
+    if (useAuthStore.getState().status !== "blocked") useAuthStore.getState().setAuthenticated(profile);
   } catch (err) {
+    if (useAuthStore.getState().status === "blocked") return;
     console.error("authenticateOnBoot: initData verification failed", err);
     // Внутри Telegram нельзя продолжать на демонстрационных данных: это показало бы фиктивный
     // доступ/подписку именно тогда, когда сервер не смог подтвердить личность пользователя.
@@ -70,10 +71,17 @@ export function Root() {
   }, []);
 
   useEffect(() => {
+    if (authStatus === "blocked") queryClient.clear();
     if (authStatus !== 'authenticated') return;
+    const controller = new AbortController();
+    let checking = false;
     // Purchases and grants in Telegram must be visible without reopening the Mini App.
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
+      if (!checking) {
+        checking = true;
+        void checkSessionAccess(controller.signal).catch(() => undefined).finally(() => { checking = false; });
+      }
       for (const key of ['access', 'subscription', 'subscriptions', 'me', 'learning', 'dashboard', 'histology-stats', 'anatomy-active', 'anatomy-ratings', 'anatomy-preferences', 'continue', 'subjects', 'subject', 'section', 'group', 'material']) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }
@@ -82,6 +90,7 @@ export function Root() {
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', refresh);
     return () => {
+      controller.abort();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
@@ -96,6 +105,17 @@ export function Root() {
       <div style={{ minHeight: "var(--tg-viewport-height, 100dvh)", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--background)" }}>
         <span style={{ fontSize: 13, color: "var(--ink-secondary)" }}>Загрузка…</span>
       </div>
+    );
+  }
+
+  if (authStatus === "blocked") {
+    return (
+      <main className="screen" style={{ minHeight: "var(--tg-viewport-height, 100dvh)", display: "grid", placeItems: "center", textAlign: "center" }}>
+        <div>
+          <h1>Доступ заблокирован</h1>
+          <p>Администратор закрыл доступ к VMEDA.</p>
+        </div>
+      </main>
     );
   }
 
