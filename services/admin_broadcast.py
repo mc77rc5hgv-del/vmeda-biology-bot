@@ -15,6 +15,7 @@ from aiogram.exceptions import (
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from services.account_blocks import AccountDeliveryBlocked, is_blocked
 from services.broadcast_journal import Journal
 
 
@@ -395,6 +396,8 @@ async def receive(tb, message, *, command=False):
 
 
 def delivery_failure(exc):
+    if isinstance(exc, AccountDeliveryBlocked):
+        return 'vmeda_blocked'
     message = exc.message.casefold()
     if isinstance(exc, TelegramRetryAfter):
         return 'temporary'
@@ -418,6 +421,7 @@ def report(journal, token):
     waiting = counts.get('pending', 0) + counts.get('in_flight', 0)
     lines = [f'Доставлено: {delivered} из {sum(counts.values())}']
     for state, label in (
+        ('vmeda_blocked', 'Аккаунт заблокирован администратором VMEDA'),
         ('blocked', 'Бот заблокирован пользователем'),
         ('deactivated', 'Аккаунт деактивирован'),
         ('unavailable', 'Личный чат недоступен'),
@@ -448,6 +452,9 @@ async def send_all(tb, status, draft, journal, *, resume=False):
     try:
         for recipient in journal.recipients(token, resume=resume):
             user_id, next_stage = recipient
+            if is_blocked(tb.stats, user_id):
+                journal.checkpoint(token, user_id, next_stage, 'vmeda_blocked')
+                continue
             stages = list(delivery_stages(tb.bot, user_id, draft))
             for stage in range(next_stage, len(stages)):
                 journal.checkpoint(token, user_id, stage, 'in_flight')

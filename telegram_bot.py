@@ -44,6 +44,7 @@ from ai.service import solve as solve_ai_request
 from ai.task import TaskRepresentation
 from ai.vision import resize_image as resize_image_for_ai
 from repositories import knowledge
+from services.account_blocks import AccountDeliveryBlocked, BLOCKED_MESSAGE, is_blocked
 
 # Когда файл запущен напрямую (python3 telegram_bot.py — так его стартует Railway, см.
 # railway.json), Python грузит его как модуль "__main__", а не "telegram_bot". Но handlers/*.py
@@ -225,6 +226,7 @@ def load_stats() -> dict:
             data.setdefault("user_username", {})
             data.setdefault("usernames", {})
             data.setdefault("miniapp_tester_access", {})
+            data.setdefault("blocked_users", {})
             data.setdefault("manual_access_granted", [])
             data.setdefault("manual_anatomy_demo_granted", [])
             data.setdefault("assistant_admins", [])
@@ -288,6 +290,7 @@ def load_stats() -> dict:
         "user_username": {},
         "usernames": {},
         "miniapp_tester_access": {},
+        "blocked_users": {},
         "manual_access_granted": [],
         "manual_anatomy_demo_granted": [],
         "assistant_admins": [],
@@ -438,6 +441,33 @@ chemistry_tickets_access_ok = access.chemistry_tickets_access_ok
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
+
+
+@dp.update.outer_middleware()
+async def account_block_middleware(handler, event: Update, data):
+    user = data.get("event_from_user")
+    if user is not None and is_blocked(stats, user.id):
+        if event.pre_checkout_query:
+            await event.pre_checkout_query.answer(ok=False, error_message=BLOCKED_MESSAGE)
+        # A charge accepted before the block must still be recorded and reconciled.
+        if not (event.message and event.message.successful_payment):
+            return None
+    return await handler(event, data)
+
+
+@bot.session.middleware()
+async def block_private_delivery(make_request, bot, method):
+    chat_id = getattr(method, "chat_id", None)
+    if isinstance(chat_id, str) and chat_id.isascii() and chat_id.isdecimal():
+        chat_id = int(chat_id)
+    if (
+        isinstance(chat_id, int) and chat_id > 0
+        and method.__api_method__.startswith(("send", "copy", "forward", "editMessage"))
+        and is_blocked(stats, chat_id)
+    ):
+        raise AccountDeliveryBlocked(method, BLOCKED_MESSAGE)
+    return await make_request(bot, method)
+
 
 # ==================== ЕЖЕДНЕВНОЕ НАПОМИНАНИЕ ПРО HELPERCHAT_BOT ====================
 HELPERCHAT_PROMO_ENABLED = False  # временно отключено по просьбе — включить обратно, поставив True
@@ -833,6 +863,8 @@ def get_battle_text(user_id: int) -> str:
 
 async def _broadcast_to(user_ids, text: str, keyboard=None) -> None:
     for user_id in list(user_ids):
+        if is_blocked(stats, user_id):
+            continue
         try:
             await bot.send_message(user_id, text, parse_mode="HTML", reply_markup=keyboard, disable_web_page_preview=True)
         except Exception:
@@ -3052,6 +3084,10 @@ async def handle_admin_pending_action(message: Message):
         return
     if not is_admin(admin_id) or action == 'broadcast_preview':
         raise SkipHandler
+
+    if action in ("account_block", "account_unblock"):
+        await admin_handlers.prepare_account_block(message, pending)
+        return
 
     if action == 'sbp_resolution':
         text = message.text.strip()
