@@ -1,3 +1,4 @@
+from services.account_blocks import BLOCKED_HEADER, BLOCKED_MESSAGE, is_blocked
 from services.miniapp_testers import has_test_access
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -18,6 +19,7 @@ def get_current_user_id(request: Request, authorization: str | None = Header(def
         user_id = verify_session_token(token, config.SESSION_SECRET)
     except SessionTokenError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
+    tb = ensure_miniapp_access(user_id)
     from .limits import user_limiter
     if not user_limiter.allow(str(user_id), 600):
         raise HTTPException(status_code=429, detail="Слишком много запросов. Подожди минуту.", headers={"Retry-After": "60"})
@@ -26,7 +28,6 @@ def get_current_user_id(request: Request, authorization: str | None = Header(def
         limit = 12 if path.endswith('/sbp/checkout') else 120
         if not user_limiter.allow(f"billing:{user_id}", limit):
             raise HTTPException(429, detail="Слишком много запросов оплаты. Подожди минуту.", headers={"Retry-After": "60"})
-    ensure_miniapp_access(user_id)
     # Public entry does not grant paid content. Enforce even on direct media/exam URLs.
     if config.MINIAPP_ACCESS_MODE == 'public':
         import re
@@ -34,25 +35,23 @@ def get_current_user_id(request: Request, authorization: str | None = Header(def
         subject = match.group(1) if match else None
         if subject:
             from services.miniapp_policy import require_subject
-            require_subject(get_fresh_bot_module(), user_id, subject)
+            require_subject(tb, user_id, subject)
     return user_id
 
 
-def ensure_miniapp_access(user_id: int) -> None:
-    """Временный серверный beta-gate. Проверяется и при входе, и на каждом запросе, поэтому
-    ранее выданный токен не позволяет пережить переключение public -> admin_only."""
+def ensure_miniapp_access(user_id: int):
+    """Check account blocks before any public, paid or tester access."""
+    tb = get_fresh_bot_module()
+    if is_blocked(tb.stats, user_id):
+        raise HTTPException(403, detail=BLOCKED_MESSAGE, headers={BLOCKED_HEADER: "1"})
     if config.MINIAPP_ACCESS_MODE == "public":
-        return
-    try:
-        bot_state.refresh_stats()
-        tb = bot_state.get_bot_module()
-    except bot_state.BotStateUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return tb
     if not tb.is_admin(user_id) and not has_test_access(tb, user_id):
         raise HTTPException(
             status_code=403,
             detail="Мини-приложение пока доступно только администратору VMEDA и приглашённым тестировщикам.",
         )
+    return tb
 
 
 def get_fresh_bot_module():

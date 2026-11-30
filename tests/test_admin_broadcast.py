@@ -347,7 +347,8 @@ async def main():
     assert not b.jobs and tb.stats == before_preview
 
     # Rate limits retry the same recipient; failures never remove users/data.
-    tb.stats['total_users'] = {111, 222, 333, 444}
+    tb.stats['total_users'] = {111, 222, 333, 444, 555}
+    tb.stats['blocked_users'] = {'555': {'admin_id': ADMIN}}
     before = copy.deepcopy(tb.stats)
     attempts = []
     async def simulated(uid, *_args, **_kwargs):
@@ -368,8 +369,8 @@ async def main():
         await b.send_all(tb, status, photo, journal)
         persisted.assert_called_once()
     assert attempts == [111, 111, 222, 333, 444]
-    assert journal.counts(photo.token) == {'sent': 1, 'blocked': 1, 'unavailable': 1, 'deactivated': 1}
-    assert 'Доставлено: 1 из 4' in edit.await_args.args[1]
+    assert journal.counts(photo.token) == {'sent': 1, 'blocked': 1, 'unavailable': 1, 'deactivated': 1, 'vmeda_blocked': 1}
+    assert 'Доставлено: 1 из 5' in edit.await_args.args[1]
     assert 'Бот заблокирован пользователем: 1' in edit.await_args.args[1]
     before['broadcast_count'] = before.get('broadcast_count', 0) + 1
     assert tb.stats == before

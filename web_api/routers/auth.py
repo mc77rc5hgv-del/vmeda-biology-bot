@@ -1,11 +1,11 @@
 import os
 import html
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from .. import config
 from ..auth import InitDataError, verify_telegram_init_data
-from ..deps import ensure_miniapp_access
+from ..deps import ensure_miniapp_access, get_current_user_id
 from ..schemas import TelegramAuthRequest, TelegramAuthResponse
 from ..session import create_session_token
 
@@ -47,3 +47,7 @@ async def auth_telegram(payload: TelegramAuthRequest) -> TelegramAuthResponse:
         username=user.get("username"),
         photo_url=user.get("photo_url"),
     )
+
+@router.get("/session")
+def session_access(_user_id: int = Depends(get_current_user_id)) -> dict:
+    return {"active": True}

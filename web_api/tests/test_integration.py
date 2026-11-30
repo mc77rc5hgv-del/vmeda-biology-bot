@@ -204,3 +204,30 @@ def test_subscription_storefront_and_invoice_are_server_authoritative():
         app.dependency_overrides.clear()
     assert client.get('/api/v1/subscriptions/catalog').status_code == 401
     assert client.post('/api/v1/subscriptions/invoice', json={'tier_id': 21}).status_code == 401
+
+def test_block_revokes_existing_session_and_allows_login_after_unblock(monkeypatch):
+    from web_api import bot_state
+    from services.account_blocks import BLOCKED_HEADER
+
+    user_id = 990090089
+    tb = bot_state.get_bot_module()
+    monkeypatch.setattr(bot_state, "refresh_stats", lambda: None)
+    blocks = {}
+    monkeypatch.setitem(tb.stats, "blocked_users", blocks)
+    auth_path = "/api/v1/auth/telegram"
+    login = {"init_data": build_signed_init_data(TEST_BOT_TOKEN, {"id": user_id, "first_name": "Test"})}
+    token = client.post(auth_path, json=login).json()["session_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/v1/auth/session", headers=headers).json() == {"active": True}
+    blocks[str(user_id)] = {"admin_id": next(iter(tb.ADMIN_IDS))}
+    blocked = client.post(auth_path, json=login)
+    assert blocked.status_code == 403 and blocked.headers[BLOCKED_HEADER] == "1"
+    for path in ("/api/v1/auth/session", "/api/v1/me", "/api/v1/study-preview/micrograph",
+                 "/api/v1/anatomy/exam/parts", "/api/v1/learning/dashboard",
+                 "/api/v1/subscriptions/catalog"):
+        blocked = client.get(path, headers=headers)
+        assert blocked.status_code == 403 and blocked.headers[BLOCKED_HEADER] == "1", path
+    assert client.post("/api/v1/subscriptions/invoice", json={"tier_id": 31}, headers=headers).status_code == 403
+    blocks.clear()
+    assert client.post(auth_path, json=login).status_code == 200
+    assert client.get("/api/v1/me", headers=headers).status_code == 200

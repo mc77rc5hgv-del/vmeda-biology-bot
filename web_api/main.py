@@ -12,6 +12,8 @@ telegram_bot.py (свой `uvicorn web_api.main:app`), НЕ добавлен в 
 import asyncio
 from contextlib import asynccontextmanager, closing
 
+from services.account_blocks import BLOCKED_HEADER
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -73,7 +75,7 @@ app.add_middleware(
     allow_origins=config.ALLOWED_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["X-VMEDA-Subscription-Required"],
+    expose_headers=["X-VMEDA-Subscription-Required", BLOCKED_HEADER],
 )
 
 

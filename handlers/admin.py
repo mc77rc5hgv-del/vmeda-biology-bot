@@ -25,10 +25,11 @@ import time
 from html import escape
 
 from aiogram import F, Router
-from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton
+from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import telegram_bot as tb
+from services.account_blocks import is_blocked, update_block
 from services.telegram_ui import escaped_text_pages
 
 router = Router()
@@ -81,6 +82,7 @@ def get_admin_menu():
     builder.button(text="🔍 Поиск по контенту", callback_data="admin_content_search_prompt")
     builder.button(text="🔓 Дать доступ по username/ID", callback_data="admin_grant_prompt")
     builder.button(text="🚫 Отозвать доступ по username/ID", callback_data="admin_revoke_prompt")
+    builder.button(text="⛔ Блокировки пользователей", callback_data="admin_account_blocks")
     builder.button(text="🦴 Дать демо-доступ к Анатомии", callback_data="admin_grant_anatomy_demo_prompt")
     builder.button(text="🦴🚫 Забрать демо-доступ к Анатомии", callback_data="admin_revoke_anatomy_demo_prompt")
     builder.button(text="🧑‍💼 Назначить помощника админа", callback_data="admin_grant_assistant_prompt")
@@ -328,6 +330,7 @@ def get_admin_user_card_text(target_id: int) -> str:
         f"Роли: {roles_line}\n\n"
         f"🔗 Рефералов всего: <b>{refs_total}</b>, в этом месяце: <b>{refs_month}</b> "
         f"(порог {tb.REFERRAL_FULL_ACCESS_THRESHOLD})\n"
+        f"⛔ Блокировка VMEDA: {'да' if is_blocked(tb.stats, target_id) else 'нет'}\n"
         f"🧪 Тестовый доступ miniapp: {'✅' if has_test_access(tb, target_id) else '❌'}\n"
         f"🔓 Ручной доступ: {manual}\n"
         f"🦴 Демо-доступ Анатомия: {anatomy_demo}\n"
@@ -1448,6 +1451,124 @@ async def cb_admin_userlist(callback: CallbackQuery):
     page = int(callback.data.split(":")[1])
     text, kb = get_admin_userlist_page(page)
     await tb.safe_edit_text(callback.message, text, parse_mode="HTML", reply_markup=kb)
+
+def _private_account_admin(admin_id, message):
+    chat = getattr(message, "chat", None)
+    return tb.is_admin(admin_id) and chat is not None and chat.type == "private" and chat.id == admin_id
+
+
+@router.callback_query(F.data == "admin_account_blocks")
+async def cb_admin_account_blocks(callback: CallbackQuery):
+    if not _private_account_admin(callback.from_user.id, callback.message):
+        await callback.answer()
+        return
+    tb.ADMIN_PENDING.pop(callback.from_user.id, None)
+    await callback.answer()
+    builder = InlineKeyboardBuilder()
+    builder.button(text="⛔ Заблокировать", callback_data="admin_account_block")
+    builder.button(text="🔓 Разблокировать", callback_data="admin_account_unblock")
+    builder.button(text="🔙 В админ-панель", callback_data="admin_panel")
+    await tb.safe_edit_text(
+        callback.message, "<b>Блокировки пользователей</b>\n\n"
+        "Блокировка закрывает доступ к боту и Mini App. Подписка и прогресс сохраняются.",
+        parse_mode="HTML", reply_markup=builder.adjust(1).as_markup(),
+    )
+
+
+@router.callback_query(F.data.in_({"admin_account_block", "admin_account_unblock"}))
+async def cb_admin_account_block_prompt(callback: CallbackQuery):
+    admin_id = callback.from_user.id
+    if not _private_account_admin(admin_id, callback.message):
+        await callback.answer()
+        return
+    blocked = callback.data == "admin_account_block"
+    tb.ADMIN_PENDING[admin_id] = {"action": "account_block" if blocked else "account_unblock"}
+    await callback.answer()
+    action = "Заблокировать" if blocked else "Разблокировать"
+    await tb.safe_edit_text(
+        callback.message, f"<b>{action} пользователя</b>\n\nПришли @username или числовой Telegram ID.",
+        parse_mode="HTML", reply_markup=get_admin_back_keyboard(),
+    )
+
+
+async def prepare_account_block(message: Message, pending: dict):
+    from aiogram.exceptions import TelegramAPIError
+    from secrets import token_hex
+
+    admin_id = message.from_user.id
+    if not _private_account_admin(admin_id, message):
+        return
+    identifier = message.text.strip()
+    username = None
+    if identifier.isascii() and identifier.isdecimal() and len(identifier) <= 16:
+        target_id = int(identifier)
+        if not 0 < target_id < 2**52:
+            await message.answer("Пришли корректный числовой Telegram ID.")
+            return
+        username = tb.stats["user_username"].get(str(target_id))
+    else:
+        username, target_id = resolve_user_by_username(identifier)
+        if not target_id:
+            await message.answer("Пользователь не найден по username. Попробуй его числовой Telegram ID.")
+            return
+        try:
+            chat = await tb.bot.get_chat(target_id)
+        except TelegramAPIError:
+            chat = None
+        if chat is None or chat.id != target_id or (chat.username or "").lower() != username:
+            await message.answer("Telegram не подтвердил этот username. Введи числовой Telegram ID.")
+            return
+    if tb.ADMIN_PENDING.get(admin_id) is not pending or not _private_account_admin(admin_id, message):
+        return
+    if tb.is_admin(target_id):
+        await message.answer("Администраторы защищены от блокировки.")
+        return
+    blocked = pending["action"] == "account_block"
+    target = format_admin_target_label(username, target_id)
+    if is_blocked(tb.stats, target_id) == blocked:
+        state = "уже заблокирован" if blocked else "не заблокирован"
+        await message.answer(f"{target} {state}.", reply_markup=get_admin_back_keyboard())
+        return
+    nonce = token_hex(8)
+    tb.ADMIN_PENDING[admin_id] = {
+        "action": "account_block_confirm", "target_id": target_id, "blocked": blocked, "nonce": nonce,
+    }
+    action = "Заблокировать" if blocked else "Разблокировать"
+    builder = InlineKeyboardBuilder()
+    builder.button(text=action, callback_data=f"admin_account_confirm:{nonce}")
+    builder.button(text="Отмена", callback_data="admin_account_blocks")
+    await message.answer(f"{action} {target}?", reply_markup=builder.adjust(1).as_markup())
+
+
+@router.callback_query(F.data.startswith("admin_account_confirm:"))
+async def cb_admin_account_confirm(callback: CallbackQuery):
+    admin_id = callback.from_user.id
+    if not _private_account_admin(admin_id, callback.message):
+        await callback.answer()
+        return
+    pending = tb.ADMIN_PENDING.get(admin_id, {})
+    if pending.get("action") != "account_block_confirm" or pending["nonce"] != callback.data.split(":", 1)[1]:
+        await callback.answer("Подтверждение устарело.", show_alert=True)
+        return
+    tb.ADMIN_PENDING.pop(admin_id, None)
+    target_id = pending["target_id"]
+    blocked = pending["blocked"]
+    try:
+        changed = await update_block(tb, admin_id, target_id, blocked)
+    except PermissionError as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+    except OSError:
+        tb.logger.exception("Не удалось сохранить блокировку аккаунта")
+        await callback.answer("Не удалось сохранить изменение. Попробуй ещё раз.", show_alert=True)
+        return
+    await callback.answer()
+    state = "заблокирован" if blocked else "разблокирован"
+    status = state if changed else f"уже {state}"
+    await tb.safe_edit_text(
+        callback.message, f"Пользователь ID {target_id} {status}.", reply_markup=get_admin_back_keyboard(),
+    )
+
 
 @router.callback_query(F.data == "admin_grant_prompt")
 async def cb_admin_grant_prompt(callback: CallbackQuery):
