@@ -7,8 +7,9 @@ ai/vision_parser.py), RAG до ПЕРВОГО ответа + гибридный 
 record_ai_attempts_cost)."""
 import asyncio
 import json
-import os
 import tempfile
+from array import array
+from pathlib import Path
 
 from _bootstrap import tb
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -1223,14 +1224,21 @@ async def main():
     tb.ai_rag._index, tb.ai_rag._idf = orig_rag_index, orig_rag_idf
 
     # ---- 32. embeddings cache: save/load round trip on disk, missing file -> empty dict, no crash ----
-    tmp_dir = tempfile.mkdtemp()
-    cache_path = os.path.join(tmp_dir, "emb_cache.json")
-    sample_cache = {"key1": [0.1, 0.2], "key2": [0.3, 0.4]}
-    tb.ai_rag._save_embeddings_cache(cache_path, sample_cache)
-    loaded = tb.ai_rag._load_embeddings_cache(cache_path)
-    assert loaded == sample_cache
-    missing = tb.ai_rag._load_embeddings_cache(os.path.join(tmp_dir, "does_not_exist.json"))
-    assert missing == {}
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        cache_path = Path(tmp_dir) / "emb_cache.json"
+        sample_cache = {"key1": [0.1, 0.2], "key2": [0.3, 0.4]}
+        cache_path.write_text(json.dumps(sample_cache), encoding="utf-8")
+        loaded = tb.ai_rag._load_embeddings_cache(cache_path)
+        assert all(isinstance(vector, array) and vector.typecode == "d" for vector in loaded.values())
+        assert {k: list(v) for k, v in loaded.items()} == sample_cache
+        query = [0.6, 0.8]
+        assert tb.ai_rag._cosine(query, loaded["key1"]) == tb.ai_rag._cosine(query, sample_cache["key1"])
+        tb.ai_rag._save_embeddings_cache(cache_path, loaded)
+        assert json.loads(cache_path.read_text(encoding="utf-8")) == sample_cache
+        assert list(Path(tmp_dir).iterdir()) == [cache_path]
+        cache_path.write_text('{"key1": [0.1, 0.2],', encoding="utf-8")
+        assert tb.ai_rag._load_embeddings_cache(cache_path) == {}
+        assert tb.ai_rag._load_embeddings_cache(Path(tmp_dir) / "does_not_exist.json") == {}
     print("32. embeddings cache save/load round trip works, missing file degrades to {}: OK")
 
     # ---- 33. build_embeddings(): a safe no-op without an OpenAI client (no key/network) ----
@@ -1271,7 +1279,7 @@ async def main():
     await tb.ai_rag.build_embeddings()
     assert fake_emb_client.embeddings.calls, "must call the embeddings API for the missing entry"
     assert len(fake_emb_client.embeddings.calls[0]) == 1, "only the MISSING entry (keyB) must be embedded"
-    assert "keyB" in tb.ai_rag._embeddings
+    assert tb.ai_rag._embeddings["keyB"] == array("d", [0.1, 0.2, 0.3])
     assert tb.ai_rag._embeddings["keyA"] == [9, 9, 9], "an already-cached entry must not be re-embedded/overwritten"
     tb.ai_rag._index, tb.ai_rag._idf = orig_rag_index, orig_rag_idf
     tb.ai_rag._embeddings = {}
