@@ -28,6 +28,7 @@ import re
 import tempfile
 import unicodedata
 from array import array
+from collections.abc import Sequence
 from pathlib import Path
 
 import ijson
@@ -290,7 +291,7 @@ MAX_EMBEDDING_BUILD_ITEMS_PER_START = 500  # верхний бюджет build_e
 _embeddings: dict[str, array] = {}
 
 
-def _load_embeddings_cache(path: str) -> dict[str, array]:
+def _load_embeddings_cache(path: str | Path) -> dict[str, array]:
     try:
         with open(path, "rb") as stream:
             # Keep the existing JSON format. Decode and compact one vector at a time
@@ -300,7 +301,7 @@ def _load_embeddings_cache(path: str) -> dict[str, array]:
         return {}
 
 
-def _save_embeddings_cache(path: str, embeddings: dict) -> None:
+def _save_embeddings_cache(path: str | Path, embeddings: dict[str, Sequence[float]]) -> None:
     destination = Path(path)
     temporary = None
     try:
@@ -345,6 +346,8 @@ async def build_embeddings(cache_path: str = None, max_items: int = None) -> int
     global _embeddings
     if cache_path:
         _embeddings = await asyncio.to_thread(_load_embeddings_cache, cache_path)
+        vector_bytes = sum(len(vector) * vector.itemsize for vector in _embeddings.values())
+        logger.info("RAG: загружено %d эмбеддингов из кэша (%0.1f МиБ векторов)", len(_embeddings), vector_bytes / 2**20)
     client = openai_provider.get_client()
     if client is None or not _index:
         return 0
@@ -431,7 +434,7 @@ async def _embed_queries(texts: list) -> tuple:
         return [None] * len(texts), dict(zero_usage)
 
 
-def _cosine(a: list, b: list) -> float:
+def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
     if not a or not b or len(a) != len(b):
         return 0.0
     dot = sum(x * y for x, y in zip(a, b))
