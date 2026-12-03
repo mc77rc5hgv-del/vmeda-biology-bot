@@ -17,13 +17,21 @@ IDF-весами (0 токенов, чистый Python, работает все
 Модуль не импортирует telegram_bot (циклический импорт) — контент передаётся в configure()
 один раз при старте бота, после загрузки JSON-файлов; путь до файла кэша эмбеддингов (внутри
 STATS_DIR) тоже передаётся снаружи, а не берётся из окружения напрямую."""
+import asyncio
 import hashlib
 import html
 import json
 import logging
 import math
+import os
 import re
+import tempfile
 import unicodedata
+from array import array
+from collections.abc import Sequence
+from pathlib import Path
+
+import ijson
 
 from ai.providers import openai as openai_provider
 
@@ -182,9 +190,11 @@ def build_index(
             raw_entries.append(("нормальная физиология", f"{control['title']}, ч. {i}", chunk_text))
     for entry in extra_entries or []:
         raw_entries.append((entry.get("subject", ""), entry.get("title", ""), entry.get("text", "")))
+    canonical_stems: dict[str, str] = {}
     return [
         {
-            "subject": subject, "title": title, "text": text, "stems": _entry_stems(title, text),
+            "subject": subject, "title": title, "text": text,
+            "stems": {canonical_stems.setdefault(stem, stem) for stem in _entry_stems(title, text)},
             "key": _entry_key(subject, title, text),
         }
         for subject, title, text in raw_entries
@@ -278,23 +288,41 @@ MAX_EMBEDDING_BUILD_ITEMS_PER_START = 500  # верхний бюджет build_e
 # записей, а уже посчитанные (см. incremental-сохранение по батчам в build_embeddings) остаются
 # в кэше и не переоплачиваются следующим рестартом.
 
-_embeddings: dict = {}  # entry["key"] -> vector (list[float])
+_embeddings: dict[str, array] = {}
 
 
-def _load_embeddings_cache(path: str) -> dict:
+def _load_embeddings_cache(path: str | Path) -> dict[str, array]:
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        with open(path, "rb") as stream:
+            # Keep the existing JSON format. Decode and compact one vector at a time
+            # so startup never holds the full JSON and boxed floats simultaneously.
+            return {key: array("d", vector) for key, vector in ijson.kvitems(stream, "", use_float=True)}
+    except (OSError, ijson.JSONError, ValueError, TypeError, OverflowError):
         return {}
 
 
-def _save_embeddings_cache(path: str, embeddings: dict) -> None:
+def _save_embeddings_cache(path: str | Path, embeddings: dict[str, Sequence[float]]) -> None:
+    destination = Path(path)
+    temporary = None
     try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(embeddings, f)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent,
+            prefix=destination.name + ".", suffix=".tmp", delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            # The encoder asks for one vector at a time and keeps the file readable by older versions.
+            json.dump(embeddings, stream, default=list)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(destination)
     except OSError:
         logger.exception("Не удалось сохранить кэш эмбеддингов RAG на диск")
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Не удалось удалить временный файл кэша RAG")
 
 
 async def build_embeddings(cache_path: str = None, max_items: int = None) -> int:
@@ -317,7 +345,9 @@ async def build_embeddings(cache_path: str = None, max_items: int = None) -> int
     только логируется, не роняет бота и не блокирует обычные keyword-совпадения."""
     global _embeddings
     if cache_path:
-        _embeddings = _load_embeddings_cache(cache_path)
+        _embeddings = await asyncio.to_thread(_load_embeddings_cache, cache_path)
+        vector_bytes = sum(len(vector) * vector.itemsize for vector in _embeddings.values())
+        logger.info("RAG: загружено %d эмбеддингов из кэша (%0.1f МиБ векторов)", len(_embeddings), vector_bytes / 2**20)
     client = openai_provider.get_client()
     if client is None or not _index:
         return 0
@@ -339,11 +369,10 @@ async def build_embeddings(cache_path: str = None, max_items: int = None) -> int
             texts = [f"{e['title']}: {e['text'][:2000]}" for e in batch]
             response = await client.embeddings.create(model=EMBEDDING_MODEL, input=texts)
             for entry, item in zip(batch, response.data):
-                _embeddings[entry["key"]] = item.embedding
+                _embeddings[entry["key"]] = array("d", item.embedding)
             embedded += len(batch)
             if cache_path:
-                _save_embeddings_cache(cache_path, _embeddings)  # сохраняем инкрементально, батч
-                # за батчем — обрыв на середине (сеть/рестарт бота) не теряет уже посчитанное
+                await asyncio.to_thread(_save_embeddings_cache, cache_path, _embeddings)
         logger.info(
             "RAG: посчитаны эмбеддинги для %d новых записей базы (всего в кэше %d)",
             embedded, len(_embeddings),
@@ -405,7 +434,7 @@ async def _embed_queries(texts: list) -> tuple:
         return [None] * len(texts), dict(zero_usage)
 
 
-def _cosine(a: list, b: list) -> float:
+def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
     if not a or not b or len(a) != len(b):
         return 0.0
     dot = sum(x * y for x, y in zip(a, b))
