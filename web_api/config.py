@@ -1,5 +1,7 @@
 import os
 
+BLOCKED_HEADER = "X-VMEDA-Account-Blocked"
+
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
 MINIAPP_ACCESS_MODE = os.environ.get("MINIAPP_ACCESS_MODE", "admin_only").strip().lower()

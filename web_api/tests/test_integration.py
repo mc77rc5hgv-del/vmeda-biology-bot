@@ -207,7 +207,7 @@ def test_subscription_storefront_and_invoice_are_server_authoritative():
 
 def test_block_revokes_existing_session_and_allows_login_after_unblock(monkeypatch):
     from web_api import bot_state
-    from services.account_blocks import BLOCKED_HEADER
+    from web_api.config import BLOCKED_HEADER
 
     user_id = 990090089
     tb = bot_state.get_bot_module()

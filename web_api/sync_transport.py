@@ -54,7 +54,8 @@ class BotGateway:
                     await self._client.aclose()
                 return message
             return await self.app(scope, lifecycle_receive, send)
-        if scope['type'] != 'http' or not scope['path'].startswith('/api/v1/'):
+        # Serve the owner's complete schema to the gateway's existing docs UI.
+        if scope['type'] != 'http' or not (scope['path'].startswith('/api/v1/') or scope['path'] == '/openapi.json'):
             return await self.app(scope, receive, send)
         self.requests += 1
         if not await self._admit():

@@ -1,4 +1,6 @@
-from services.account_blocks import BLOCKED_HEADER, BLOCKED_MESSAGE, is_blocked
+from services.account_blocks import BLOCKED_MESSAGE, is_blocked
+
+from .config import BLOCKED_HEADER
 from services.miniapp_testers import has_test_access
 
 from fastapi import Depends, Header, HTTPException, Request

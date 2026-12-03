@@ -1,7 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from services.account_blocks import BLOCKED_HEADER
+from web_api.config import BLOCKED_HEADER
 from web_api import bot_state, config
 from web_api.deps import ensure_miniapp_access
 
