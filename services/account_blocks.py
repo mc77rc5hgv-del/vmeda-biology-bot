@@ -5,7 +5,6 @@ import time
 from aiogram.exceptions import TelegramForbiddenError
 
 BLOCKED_MESSAGE = "Доступ к VMEDA заблокирован администратором."
-BLOCKED_HEADER = "X-VMEDA-Account-Blocked"
 _lock = asyncio.Lock()
 
 
