@@ -54,3 +54,32 @@ def test_storefront_is_disabled_without_origin(monkeypatch):
     monkeypatch.delenv('VMEDA_STOREFRONT_ORIGIN', raising=False)
     with TestClient(app) as browser:
         assert browser.get(ROOT).status_code == 404
+
+
+def test_manual_invoice_routes_require_admin_and_keep_creator_history_separate(monkeypatch):
+    from web_api.session import create_session_token
+
+    monkeypatch.setenv('VMEDA_STOREFRONT_ORIGIN', ORIGIN)
+    calls = []
+
+    class Billing:
+        def public_status(self):
+            return {'available': True}
+
+        def manual_history(self, user_id, *, limit, offset):
+            calls.append((user_id, limit, offset))
+            return []
+
+    ledger = Billing()
+    bot = SimpleNamespace(stats={}, is_admin=lambda user_id: user_id == 12345,
+                          _billing_runtime=SimpleNamespace(provider=ledger, ledger=ledger))
+    with monkeypatch.context() as patch:
+        patch.setitem(app.dependency_overrides, get_fresh_bot_module, lambda: bot)
+        with TestClient(app, base_url=ORIGIN) as browser:
+            assert browser.get(ROOT + '/admin').status_code == 200
+            assert browser.get(ROOT + '/admin/orders').status_code == 401
+            browser.cookies.set(storefront.SESSION, create_session_token(67890, storefront.session_secret()))
+            assert browser.get(ROOT + '/admin/orders').status_code == 403
+            browser.cookies.set(storefront.SESSION, create_session_token(12345, storefront.session_secret()))
+            assert browser.get(ROOT + '/admin/orders?offset=30').json()['available']
+            assert calls == [(12345, 31, 30)]

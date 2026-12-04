@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ручные счета СБП · VMEDA</title>
+  <link rel="stylesheet" href="/api/v1/web-store/assets/store.css">
+  <script defer src="/api/v1/web-store/assets/admin.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="brand">VMEDA</p>
+      <h1>Ручные счета СБП</h1>
+      <p>Создай счёт, отправь ссылку покупателю и выдай подписку после подтверждения оплаты.</p>
+    </header>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="login" class="panel" hidden>
+      <h2>Вход администратора</h2>
+      <button id="start" type="button">Получить код входа</button>
+      <form id="code-form" hidden>
+        <p>Открой бот, нажми «Старт» и введи код из сообщения.</p>
+        <a id="open-bot" class="button secondary" target="_blank" rel="noopener noreferrer">Открыть бот</a>
+        <label for="code">Восьмизначный код</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
+        <button type="submit">Войти</button>
+      </form>
+    </section>
+    <section id="admin" hidden>
+      <div class="account">
+        <h2>Новый счёт</h2>
+        <button id="logout" type="button" class="secondary">Выйти</button>
+      </div>
+      <section class="panel">
+        <form id="invoice-form">
+          <label for="amount">Сумма, ₽</label>
+          <input id="amount" type="number" inputmode="numeric" min="1" max="2147483647" step="1" required>
+          <label for="reference">Заметка для себя (необязательно)</label>
+          <input id="reference" type="text" maxlength="160" placeholder="@пользователь или название тарифа">
+          <button type="submit">Создать счёт СБП</button>
+        </form>
+        <div id="latest" class="history" hidden>
+          <label for="payment-url">Ссылка для покупателя</label>
+          <input id="payment-url" type="url" readonly>
+          <button id="copy" type="button" class="secondary">Скопировать ссылку</button>
+        </div>
+      </section>
+      <section class="panel history" aria-labelledby="history-title">
+        <div class="account"><h2 id="history-title">Мои счета</h2><button id="refresh" type="button" class="secondary">Обновить</button></div>
+        <div id="orders"></div>
+        <div class="account">
+          <button id="previous" type="button" class="secondary" hidden>Назад</button>
+          <button id="next" type="button" class="secondary" hidden>Дальше</button>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

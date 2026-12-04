@@ -40,7 +40,7 @@ class PaymentOrder:
         if any(not isinstance(value, str) or not value.strip() for value in (self.order_id, self.idempotency_key, self.provider)):
             raise ValueError('Order identity is required')
         if (type(self.user_id) is not int or self.user_id <= 0 or type(self.tier_id) is not int
-                or self.kind not in ('subscription', 'badge')
+                or self.kind not in ('subscription', 'badge', 'manual')
                 or (self.tier_id <= 0 if self.kind == 'subscription' else self.tier_id != 0)
                 or self.kind == 'badge' and not self.subject):
             raise ValueError('User and tier must be positive integers')

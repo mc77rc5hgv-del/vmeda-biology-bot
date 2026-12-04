@@ -67,9 +67,14 @@ async def page():
     return FileResponse(ASSETS / 'index.html', headers=HEADERS)
 
 
+@router.get('/admin', dependencies=[Depends(enabled)])
+async def admin_page():
+    return FileResponse(ASSETS / 'admin.html', headers=HEADERS)
+
+
 @router.get('/assets/{filename}', dependencies=[Depends(enabled)])
 async def asset(filename: str):
-    if filename not in {'store.js', 'store.css'}:
+    if filename not in {'store.js', 'store.css', 'admin.js'}:
         raise HTTPException(404)
     media_type = 'text/javascript' if filename.endswith('.js') else 'text/css'
     return FileResponse(ASSETS / filename, media_type=media_type, headers=HEADERS)
@@ -151,3 +156,46 @@ async def checkout(body: Checkout, user_id: int = Depends(store_user), tb=Depend
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return order_summary(service, row)
+
+
+def store_admin(user_id: int = Depends(store_user), tb=Depends(get_fresh_bot_module)):
+    if not tb.is_admin(user_id):
+        raise HTTPException(403, 'Этот кабинет доступен только администраторам VMEDA')
+    return user_id
+
+
+class ManualInvoice(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    amount: StrictInt = Field(gt=0, le=2_147_483_647)
+    reference: str = Field(default='', max_length=160)
+    request_key: constr(pattern=r'^[a-f0-9]{32}$')
+
+
+def manual_summary(service, row):
+    result = order_summary(service, row)
+    result.update(reference=row['subject'] or '', status='paid' if row['state'] == 'applied' else row['state'])
+    return result
+
+
+@router.get('/admin/orders')
+async def admin_orders(offset: int = 0, admin_id: int = Depends(store_admin), tb=Depends(get_fresh_bot_module)):
+    service = runtime(tb)
+    rows = service.ledger.manual_history(admin_id, limit=31, offset=max(offset, 0)) if service else []
+    return {'available': available(tb), 'orders': [manual_summary(service, row) for row in rows[:30]],
+            'has_more': len(rows) > 30}
+
+
+@router.post('/admin/orders')
+async def admin_create(body: ManualInvoice, admin_id: int = Depends(store_admin), tb=Depends(get_fresh_bot_module)):
+    if not user_limiter.allow(f'web-store:manual:{admin_id}', 8):
+        raise HTTPException(429, 'Слишком много запросов. Попробуй через минуту.')
+    service = runtime(tb)
+    if not service:
+        raise HTTPException(503, 'СБП временно недоступна')
+    try:
+        row = await service.checkout_manual(admin_id, body.amount, body.reference or None, body.request_key)
+    except (ProviderNotReady, PaymentMismatch) as exc:
+        raise HTTPException(503, 'Счёт пока недоступен. Проверь историю перед повтором.') from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return manual_summary(service, row)

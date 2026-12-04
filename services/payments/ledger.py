@@ -116,20 +116,37 @@ class BillingLedger:
             return [dict(row) for row in db.execute('SELECT * FROM orders WHERE provider_id IS NOT NULL AND state NOT IN ("applied","review","resolved_keep") AND checked < ? - CASE WHEN created > ? - 3600 THEN 15 WHEN created > ? - 86400 THEN 300 ELSE 3600 END ORDER BY checked LIMIT ?',
                                                     (time.time(), time.time(), time.time(), limit))]
 
-    def uncertain_creation(self, user_id, *, newer_than=None):
+    def uncertain_creation(self, user_id, *, newer_than=None, manual=False):
         with self.connect() as db:
             if newer_than is None:
-                query = 'SELECT 1 FROM orders WHERE user_id=? AND state IN ("creating","creation_unknown") LIMIT 1'
-                params = (user_id,)
+                query = 'SELECT 1 FROM orders WHERE user_id=? AND (kind="manual")=? AND state IN ("creating","creation_unknown") LIMIT 1'
+                params = (user_id, manual)
             else:
                 # A live creation always blocks. An old attempt that never stored a
                 # provider id or checkout URL must not disable every future tariff
                 # for this user forever; the original row and its events remain.
-                query = '''SELECT 1 FROM orders WHERE user_id=? AND
+                query = '''SELECT 1 FROM orders WHERE user_id=? AND (kind="manual")=? AND
                            (state="creating" OR (state="creation_unknown" AND
                             (updated>=? OR provider_id IS NOT NULL OR url IS NOT NULL))) LIMIT 1'''
-                params = (user_id, newer_than)
+                params = (user_id, manual, newer_than)
             return db.execute(query, params).fetchone() is not None
+
+    def manual_history(self, admin_id, limit=30, offset=0):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM orders WHERE user_id=? AND kind='manual' ORDER BY created DESC LIMIT ? OFFSET ?",
+                (admin_id, limit, offset),
+            )]
+
+    def manual_notices(self):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute('''
+                SELECT * FROM orders AS o
+                WHERE o.kind='manual' AND o.state IN ('applied', 'failed', 'cancelled')
+                  AND NOT EXISTS (SELECT 1 FROM events AS e
+                                  WHERE e.order_id=o.id AND e.state='manual_notice_' || o.state)
+                ORDER BY o.updated LIMIT 10
+            ''')]
 
     def record_event(self, order_id, state, details):
         with self.connect() as db:
