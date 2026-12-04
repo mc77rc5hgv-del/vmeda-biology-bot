@@ -2811,12 +2811,26 @@ async def handle_badge_order_input(message: Message):
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
     user_id = message.from_user.id
+    from services import storefront_login
+
     is_new_user = user_id not in stats["total_users"]
     stats["total_users"].add(user_id)
     stats["start_count"] += 1
     save_stats()
 
     payload = message.text.split(maxsplit=1)
+    if len(payload) > 1 and payload[1].startswith(storefront_login.PAYLOAD_PREFIX):
+        key = payload[1].removeprefix(storefront_login.PAYLOAD_PREFIX)
+        code = storefront_login.issue(key, user_id) if storefront_login.origin() else None
+        if code is None:
+            await message.answer("Запрос на вход недействителен. Начни вход заново в браузере.")
+        else:
+            await message.answer(
+                f"Код входа в VMEDA: <code>{code}</code>\n\n"
+                "Введи его на странице, где лично начал вход. Никому не пересылай код.",
+                parse_mode="HTML",
+            )
+        return
     deep_link_key = None
     if len(payload) > 1:
         if payload[1].startswith("ref_"):

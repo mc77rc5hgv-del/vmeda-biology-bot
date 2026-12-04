@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Подписки VMEDA · Оплата по СБП</title>
+  <link rel="stylesheet" href="/api/v1/web-store/assets/store.css">
+  <script defer src="/api/v1/web-store/assets/store.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="brand">VMEDA</p>
+      <h1>Подписки VMEDA</h1>
+      <p>Оплата через СБП. После подтверждения доступ появится в боте и мини‑приложении.</p>
+    </header>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="login" class="panel" hidden>
+      <h2>Вход в аккаунт</h2>
+      <p>Подтверди аккаунт Telegram, на который нужно оформить подписку.</p>
+      <button id="start" type="button">Получить код входа</button>
+      <form id="code-form" hidden>
+        <p>Открой бот, нажми «Старт», затем вернись сюда и введи код из сообщения.</p>
+        <a id="open-bot" class="button secondary" target="_blank" rel="noopener noreferrer">Открыть бот</a>
+        <label for="code">Восьмизначный код</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
+        <button type="submit">Войти</button>
+      </form>
+    </section>
+    <section id="store" hidden>
+      <div class="account">
+        <div><strong id="account"></strong><p id="current"></p></div>
+        <button id="logout" class="secondary" type="button">Выйти</button>
+      </div>
+      <h2>Тарифы</h2>
+      <div id="plans" class="plans"></div>
+      <section class="panel history" aria-labelledby="history-title">
+        <div class="account"><h2 id="history-title">История СБП</h2><button id="refresh" class="secondary" type="button">Обновить</button></div>
+        <div id="orders"></div>
+      </section>
+    </section>
+    <footer><a href="https://t.me/vmeda_helper" target="_blank" rel="noopener noreferrer">Поддержка VMEDA</a></footer>
+  </main>
+</body>
+</html>

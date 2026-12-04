@@ -77,17 +77,17 @@ class BillingRuntime:
     async def checkout_badge(self, user_id, token):
         return await self.checkout(user_id, 0, token, 'badge_' + token, 'bot_badge')
 
-    async def checkout(self, user_id, tier_id, subject, request_key, source):
+    async def checkout(self, user_id, tier_id, subject, request_key, source, *, expected_price=None):
         # Reject BEFORE reserving an invoice; no uncertain order is left behind.
         if self._create_waiting >= self._max_create_waiting:
             raise ProviderNotReady('Сервис оплаты занят. Повтори с тем же запросом через минуту; новый счёт не создан.')
         self._create_waiting += 1
         try:
-            return await self._checkout(user_id, tier_id, subject, request_key, source)
+            return await self._checkout(user_id, tier_id, subject, request_key, source, expected_price)
         finally:
             self._create_waiting -= 1
 
-    async def _checkout(self, user_id, tier_id, subject, request_key, source):
+    async def _checkout(self, user_id, tier_id, subject, request_key, source, expected_price=None):
         from web_api.subscriptions import purchase_reason, validate_tier
         kind = 'badge' if tier_id == 0 and source == 'bot_badge' else 'subscription'
         # Reserve durably under the lock; never hold a global lock across provider I/O.
@@ -97,6 +97,8 @@ class BillingRuntime:
                 if (existing['tier_id'] != tier_id or existing['subject'] != subject
                         or existing.get('kind', 'subscription') != kind):
                     raise ValueError('Ключ запроса уже связан с другим тарифом')
+                if expected_price is not None and existing['amount_minor'] != expected_price * 100:
+                    raise ValueError('Цена счёта отличается. Проверь историю и обнови тарифы.')
                 if existing['state'] == 'pending' and self.checkout_url(existing):
                     return {**existing, 'url': self.checkout_url(existing)}
                 if existing['state'] == 'pending':
@@ -124,6 +126,8 @@ class BillingRuntime:
             price = cfg.get('price_rub') if kind == 'badge' else self.tb.access.subscription_price(user_id, tier_id, 'rubles')
             if type(price) is not int or price <= 0:
                 raise ValueError('Нет рублёвой цены тарифа')
+            if expected_price is not None and price != expected_price:
+                raise ValueError('Цена изменилась. Обнови тарифы перед оплатой.')
             for previous in self.ledger.history(user_id, limit=50):
                 previous_url = self.checkout_url(previous)
                 if (previous.get('kind', 'subscription') == kind and previous['state'] == 'pending'

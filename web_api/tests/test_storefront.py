@@ -1,0 +1,56 @@
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+
+from fastapi.testclient import TestClient
+
+from services import storefront_login
+from web_api.deps import get_fresh_bot_module
+from web_api.main import app
+from web_api.routers import storefront
+
+ORIGIN = 'https://store.example.com'
+ROOT = storefront.PREFIX
+
+
+def test_browser_checkout_uses_only_the_telegram_account_that_redeemed_the_code(monkeypatch):
+    monkeypatch.setenv('VMEDA_STOREFRONT_ORIGIN', ORIGIN)
+    monkeypatch.setattr(storefront_login, 'pending', {})
+    calls = []
+
+    class Billing:
+        async def checkout(self, *args, expected_price):
+            calls.append((*args, expected_price))
+            return dict(id='sbp_123', tier_id=2, state='pending', amount_minor=44900, created=1)
+
+        def checkout_url(self, row):
+            return 'https://codeepay.xyz/checkout'
+
+    bot = SimpleNamespace(stats={}, _billing_runtime=Billing())
+    with monkeypatch.context() as patch:
+        patch.setitem(app.dependency_overrides, get_fresh_bot_module, lambda: bot)
+        with TestClient(app, base_url=ORIGIN) as browser, TestClient(app, base_url=ORIGIN) as other:
+            page = browser.get(ROOT)
+            assert page.status_code == 200 and page.headers['x-frame-options'] == 'DENY'
+            assert browser.get(ROOT + '/assets/store.js').status_code == 200
+            checkout = {'tier_id': 2, 'subject': None, 'request_key': 'a' * 32, 'expected_price': 449}
+            assert browser.post(ROOT + '/checkout', headers={'Origin': ORIGIN}, json=checkout).status_code == 401
+            assert browser.post(ROOT + '/login/start', headers={'Origin': 'https://other.example.com'}).status_code == 403
+            login = browser.post(ROOT + '/login/start', headers={'Origin': ORIGIN}).json()
+            payload = parse_qs(urlsplit(login['url']).query)['start'][0]
+            key = payload.removeprefix(storefront_login.PAYLOAD_PREFIX)
+            code = storefront_login.issue(key, 12345)
+            assert storefront_login.issue(key, 23456) is None
+            assert other.post(ROOT + '/login/finish', headers={'Origin': ORIGIN}, json={'code': code}).status_code == 401
+            assert browser.post(ROOT + '/login/finish', headers={'Origin': ORIGIN}, json={'code': code}).status_code == 200
+            assert storefront_login.issue(key, 12345) is None
+            result = browser.post(ROOT + '/checkout', headers={'Origin': ORIGIN}, json=checkout)
+            assert result.status_code == 200 and result.json()['amount_minor'] == 44900
+            assert calls == [(12345, 2, None, 'a' * 32, 'web_store', 449)]
+            assert browser.post(ROOT + '/logout', headers={'Origin': ORIGIN}).status_code == 200
+            assert browser.post(ROOT + '/checkout', headers={'Origin': ORIGIN}, json=checkout).status_code == 401
+
+
+def test_storefront_is_disabled_without_origin(monkeypatch):
+    monkeypatch.delenv('VMEDA_STOREFRONT_ORIGIN', raising=False)
+    with TestClient(app) as browser:
+        assert browser.get(ROOT).status_code == 404
