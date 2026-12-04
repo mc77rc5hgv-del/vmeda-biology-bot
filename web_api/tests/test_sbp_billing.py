@@ -44,6 +44,32 @@ def paid(row, **changes):
 
 
 @pytest.mark.asyncio
+async def test_manual_invoice_tracks_verified_payment_without_granting_a_subscription(service):
+    from services.payments.manual import flush_notifications
+
+    admin = next(iter(service.tb.ADMIN_IDS))
+    stats_before = copy.deepcopy(service.tb.stats)
+    with pytest.raises(PermissionError):
+        await service.checkout_manual(777123, 449, 'Тариф', 'manual-0001')
+    row = await service.checkout_manual(admin, 449, 'Тариф', 'manual-0001')
+    repeat = await service.checkout_manual(admin, 449, 'Тариф', 'manual-0001')
+    second = await service.checkout_manual(admin, 449, 'Тариф', 'manual-0002')
+    assert row['id'] == repeat['id'] != second['id']
+    assert row['kind'] == 'manual' and row['amount_minor'] == 44900
+    with pytest.raises(PaymentMismatch):
+        await service.settle(row, paid(row, amount_minor=44800))
+    assert service.ledger.get(row['id'])['state'] == 'pending'
+    await service.settle(row, paid(row))
+    await service.settle(row, paid(row))
+    assert service.ledger.get(row['id'])['state'] == 'applied'
+    assert service.tb.stats == stats_before
+    await flush_notifications(service)
+    await flush_notifications(service)
+    service.tb.bot.send_message.assert_awaited_once()
+    assert service.tb.bot.send_message.await_args.args[0] == admin
+
+
+@pytest.mark.asyncio
 async def test_weekly_anatomy_pass_and_winter_upgrade_are_scoped_and_charged_once(service, monkeypatch):
     from services.content_access import exam_entitled
 

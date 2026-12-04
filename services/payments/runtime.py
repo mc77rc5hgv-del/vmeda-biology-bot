@@ -77,6 +77,11 @@ class BillingRuntime:
     async def checkout_badge(self, user_id, token):
         return await self.checkout(user_id, 0, token, 'badge_' + token, 'bot_badge')
 
+    async def checkout_manual(self, admin_id, amount, reference, request_key):
+        if not self.tb.is_admin(admin_id):
+            raise PermissionError('Admin access required')
+        return await self.checkout(admin_id, 0, reference, request_key, 'web_manual', expected_price=amount)
+
     async def checkout(self, user_id, tier_id, subject, request_key, source, *, expected_price=None):
         # Reject BEFORE reserving an invoice; no uncertain order is left behind.
         if self._create_waiting >= self._max_create_waiting:
@@ -89,7 +94,7 @@ class BillingRuntime:
 
     async def _checkout(self, user_id, tier_id, subject, request_key, source, expected_price=None):
         from web_api.subscriptions import purchase_reason, validate_tier
-        kind = 'badge' if tier_id == 0 and source == 'bot_badge' else 'subscription'
+        kind = {'bot_badge': 'badge', 'web_manual': 'manual'}.get(source, 'subscription')
         # Reserve durably under the lock; never hold a global lock across provider I/O.
         async with self._create_lock:
             existing = self.ledger.existing(user_id, request_key)
@@ -113,29 +118,31 @@ class BillingRuntime:
                     raise ProviderNotReady('Счёт требует сверки. Проверь историю или напиши @vmeda_helper. Повторно не оплачивай.')
                 if existing['state'] != 'creation_rejected':
                     raise ValueError('Этот счёт завершён. Обнови историю и создай новый при необходимости.')
-            if kind == 'badge':
+            if kind == 'manual':
+                price = expected_price
+            elif kind == 'badge':
                 from .badges import checkout_quote
-                cfg = {'price_rub': checkout_quote(self.tb, user_id, subject)['total_rub']}
+                price = checkout_quote(self.tb, user_id, subject)['total_rub']
             else:
-                cfg = validate_tier(self.tb, tier_id, subject)
+                validate_tier(self.tb, tier_id, subject)
                 reason = purchase_reason(self.tb, user_id, tier_id, subject)
                 if reason:
                     raise ValueError(reason)
+                price = self.tb.access.subscription_price(user_id, tier_id, 'rubles')
             if not self.provider.public_status()['available']:
                 raise ProviderNotReady('СБП временно недоступна')
-            price = cfg.get('price_rub') if kind == 'badge' else self.tb.access.subscription_price(user_id, tier_id, 'rubles')
             if type(price) is not int or price <= 0:
                 raise ValueError('Нет рублёвой цены тарифа')
             if expected_price is not None and price != expected_price:
                 raise ValueError('Цена изменилась. Обнови тарифы перед оплатой.')
             for previous in self.ledger.history(user_id, limit=50):
                 previous_url = self.checkout_url(previous)
-                if (previous.get('kind', 'subscription') == kind and previous['state'] == 'pending'
+                if (kind != 'manual' and previous.get('kind', 'subscription') == kind and previous['state'] == 'pending'
                         and previous['tier_id'] == tier_id and previous['subject'] == subject
                         and previous['amount_minor'] == price * 100 and previous['created'] > time.time() - 900 and previous_url):
                     return {**previous, 'url': previous_url}
             if self.ledger.uncertain_creation(
-                    user_id, newer_than=time.time() - UNKNOWN_CREATION_RETRY_SECONDS):
+                    user_id, newer_than=time.time() - UNKNOWN_CREATION_RETRY_SECONDS, manual=kind == 'manual'):
                 raise ProviderNotReady('Предыдущий счёт требует сверки с codeePay. Напиши @vmeda_helper перед повторной оплатой.')
             if existing:
                 if existing['amount_minor'] != price * 100:
@@ -221,6 +228,8 @@ class BillingRuntime:
         row = self.ledger.get(order_id)
         if not row:
             raise ValueError('Счёт не найден')
+        if row.get('kind') == 'manual' and action not in ('bind', 'close_not_created'):
+            raise ValueError('Ручные счета не выдают подписки')
         if action == 'bind':
             if not isinstance(provider_id, str) or not 1 <= len(provider_id) <= 256:
                 raise ValueError('Укажи ID счёта из кабинета codeePay')
@@ -300,6 +309,14 @@ class BillingRuntime:
             self._checking.discard(row['id'])
 
     async def settle(self, row, payment):
+        if row.get('kind') == 'manual':
+            async with self._lock:
+                row = self.ledger.get(row['id'])
+                self.validate_binding(row, payment)
+                validate_confirmation(self.order(row), payment, provider_payment_id=row['provider_id'])
+                self.ledger.update(row['id'], 'applied', net_minor=payment.evidence['net_minor'],
+                                   fee_minor=payment.evidence['fee_minor'], charge_id=payment.event_id, checked=time.time())
+            return
         if row.get('kind') == 'badge':
             from .badges import settle_badge
             await settle_badge(self, row, payment)
@@ -388,6 +405,8 @@ class BillingRuntime:
                 # Do not put the entire background batch ahead of user/admin checks.
                 for offset in range(0, len(rows), 2):
                     await asyncio.gather(*(check_one(row) for row in rows[offset:offset + 2]))
+                from .manual import flush_notifications as flush_manual_notifications
+                await flush_manual_notifications(self)
             except asyncio.CancelledError:
                 raise
             except Exception:
