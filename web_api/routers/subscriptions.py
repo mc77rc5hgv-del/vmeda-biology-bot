@@ -131,7 +131,8 @@ async def sbp(body: SbpRequest, user_id: int = Depends(get_current_user_id), tb=
         raise HTTPException(503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, detail=str(exc)) from exc
-    return {'url': service.checkout_url(row), 'payment_id': row['id'], 'amount_minor': row['amount_minor']}
+    return {'url': service.checkout_url(row) if row['state'] == 'pending' else None,
+            'payment_id': row['id'], 'amount_minor': row['amount_minor']}
 
 
 @router.get('/history')
