@@ -3,8 +3,10 @@ import asyncio
 import os
 from contextlib import asynccontextmanager, closing
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from . import config, learning_rpc
 from .limits import RequestLimits, SecurityHeaders
@@ -39,6 +41,14 @@ app = FastAPI(
     docs_url='/docs' if show_docs else None, redoc_url='/redoc' if show_docs else None,
     openapi_url='/openapi.json' if show_docs else None,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def redact_invalid_input(_request: Request, error: RequestValidationError):
+    detail = [{key: item[key] for key in ('loc', 'type', 'msg')} for item in error.errors()]
+    return JSONResponse({'detail': detail}, status_code=422, headers={'Cache-Control': 'no-store'})
+
+
 if sync_mode != 'gateway':
     # The gateway forwards all public API calls. Only the owner and legacy modes
     # execute these handlers and need their Telegram and course dependencies.
@@ -65,7 +75,9 @@ elif sync_mode == 'owner':
     app.add_middleware(OwnerGuard, token=os.environ.get('BOT_SYNC_TOKEN', ''))
 
 
-app.add_middleware(RequestLimits)
+app.add_middleware(RequestLimits, gateway=sync_mode == 'gateway')
+if sync_mode == 'gateway':
+    app.add_middleware(OwnerGuard, token=os.environ.get('BOT_SYNC_TOKEN', ''), internal_only=True)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
