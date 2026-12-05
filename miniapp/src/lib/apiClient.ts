@@ -970,6 +970,12 @@ export function fetchSubscriptionCatalog(): Promise<SubscriptionCatalog> {
 export function createSubscriptionInvoice(tierId: number, subject?: string): Promise<{url: string; payment_id: string}> {
   return apiFetch("/api/v1/subscriptions/invoice", {method: "POST", body: JSON.stringify({tier_id: tierId, subject})});
 }
+export function createSbpSubscription(tierId: number, price: number, requestKey: string, subject?: string): Promise<{url: string | null; payment_id: string; amount_minor: number}> {
+  return apiFetch("/api/v1/subscriptions/sbp", {
+    method: "POST",
+    body: JSON.stringify({tier_id: tierId, expected_price: price, request_key: requestKey, subject}),
+  });
+}
 export function fetchSubscriptionPayment(id: string): Promise<{status: "processing" | "applied" | "review" | "resolved_keep" | "failed" | "cancelled"}> {
   return apiFetch(`/api/v1/subscriptions/payments/${encodeURIComponent(id)}`);
 }
