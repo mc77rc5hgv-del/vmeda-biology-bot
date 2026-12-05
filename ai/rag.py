@@ -473,7 +473,9 @@ def _hybrid_score_entries(
     return [(score, entry) for score, entry in combined.values()]
 
 
-async def search_for_task(task, limit: int = TOP_K, subject_filter: str | None = None) -> tuple:
+async def search_for_task(
+    task, limit: int = TOP_K, subject_filter: str | None = None, *, allowed_subjects: frozenset[str] | None = None,
+) -> tuple:
     """Гибридный поиск (keyword+эмбеддинги, см. модульный docstring) по УЖЕ РАЗОБРАННОМУ заданию
     (ai.task.TaskRepresentation) — точка входа для нового конвейера: вызывается ДО первого ответа
     модели, и на quick, и на detailed (в отличие от старого search_snippets/search_snippets_multi,
@@ -493,6 +495,8 @@ async def search_for_task(task, limit: int = TOP_K, subject_filter: str | None =
     ключа, все запросы деградировали, или запросов не было), чтобы вызывающий код мог учесть
     реальную стоимость (см. telegram_bot.record_ai_cost)."""
     index = _index or []
+    if allowed_subjects is not None:
+        index = [entry for entry in index if entry["subject"] in allowed_subjects]
     if subject_filter:
         index = [entry for entry in index if entry["subject"] == subject_filter]
         idf = build_stem_idf(index)
@@ -502,7 +506,7 @@ async def search_for_task(task, limit: int = TOP_K, subject_filter: str | None =
         idf = build_stem_idf(index)
     queries = task.subquestions if (task.type == "list" and task.subquestions) else [task.question_text()]
     queries = [q for q in queries if q and q.strip()][:MAX_RAG_QUERIES]
-    if not queries:
+    if not queries or allowed_subjects is not None and not index:
         return [], {"input_tokens": 0, "output_tokens": 0}
 
     query_embeddings, usage = await _embed_queries(queries)

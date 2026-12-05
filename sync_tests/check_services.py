@@ -97,10 +97,9 @@ try:
     assert client.get(gateway_url+'/healthz').status_code == 503
     owner = launch('sync_tests.service_fixture', owner_port, owner_env); ready(owner_url, owner)
     assert client.get(gateway_url+'/healthz').status_code == 200
-    schema = client.get(gateway_url+'/openapi.json')
-    assert schema.status_code == 200
-    assert '/api/v1/subscriptions/codeepay/webhook' in schema.json()['paths']
-    assert '/internal/sync/learning/{operation}' in schema.json()['paths']
+    assert client.get(gateway_url+'/openapi.json').status_code == 404
+    assert client.get(gateway_url+'/docs').status_code == 404
+    assert client.get(gateway_url+'/readyz').headers['x-content-type-options'] == 'nosniff'
     headers = auth()
     assert client.get(owner_url+'/api/v1/me').status_code == 403
     assert client.get(gateway_url+'/api/v1/me').status_code == 401

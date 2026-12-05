@@ -112,13 +112,29 @@ def test_oversized_init_data_is_rejected():
 
 
 def test_custom_max_age_is_respected():
-    auth_date = int(time.time()) - 3700  # чуть больше часа назад
+    auth_date = int(time.time()) - 1200
     init_data = build_init_data(BOT_TOKEN, default_fields(auth_date=auth_date))
-    # по умолчанию (сутки) -- проходит
-    verify_telegram_init_data(init_data, BOT_TOKEN)
-    # с явным лимитом в час -- уже нет
     with pytest.raises(InitDataError, match="протухла"):
-        verify_telegram_init_data(init_data, BOT_TOKEN, max_age_seconds=3600)
+        verify_telegram_init_data(init_data, BOT_TOKEN)
+    verify_telegram_init_data(init_data, BOT_TOKEN, max_age_seconds=1800)
+
+
+def test_account_cutoff_applies_to_both_signed_session_and_init_data(monkeypatch):
+    from web_api import config
+    from web_api.session import SessionTokenError, create_session_token, verify_session_token
+
+    timepoint = int(time.time())
+    fields = default_fields(auth_date=timepoint)
+    user_id = json.loads(fields["user"])["id"]
+    monkeypatch.setattr(config, "AUTH_REVOKED_BEFORE", {str(user_id): timepoint})
+    with pytest.raises(InitDataError, match="повторного входа"):
+        verify_telegram_init_data(build_init_data(BOT_TOKEN, fields), BOT_TOKEN, now=timepoint + 1)
+    with pytest.raises(SessionTokenError, match="отозвана"):
+        verify_session_token(create_session_token(user_id, "fixture", now=timepoint), "fixture", now=timepoint + 1)
+    newer = default_fields(auth_date=timepoint + 1)
+    assert verify_telegram_init_data(build_init_data(BOT_TOKEN, newer), BOT_TOKEN, now=timepoint + 1)["user"]["id"] == user_id
+    other_token = create_session_token(user_id + 1, "fixture", now=timepoint)
+    assert verify_session_token(other_token, "fixture", now=timepoint + 1) == user_id + 1
 
 
 def test_missing_user_field_is_rejected():

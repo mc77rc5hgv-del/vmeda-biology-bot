@@ -27,8 +27,9 @@ def get_current_user_id(request: Request, authorization: str | None = Header(def
         raise HTTPException(status_code=429, detail="Слишком много запросов. Подожди минуту.", headers={"Retry-After": "60"})
     path = request.url.path
     if '/subscriptions/' in path:
-        limit = 12 if path.endswith('/sbp/checkout') else 120
-        if not user_limiter.allow(f"billing:{user_id}", limit):
+        if not user_limiter.allow(f"billing:{user_id}", 120):
+            raise HTTPException(429, detail="Слишком много запросов оплаты. Подожди минуту.", headers={"Retry-After": "60"})
+        if path == '/api/v1/subscriptions/invoice' and not user_limiter.allow(f"billing:invoice:{user_id}", 12):
             raise HTTPException(429, detail="Слишком много запросов оплаты. Подожди минуту.", headers={"Retry-After": "60"})
     # Public entry does not grant paid content. Enforce even on direct media/exam URLs.
     if config.MINIAPP_ACCESS_MODE == 'public':

@@ -5011,12 +5011,22 @@ async def _maybe_alert_admins_of_breaker_trip() -> None:
 
 def is_ai_session_active(user_id: int) -> bool:
     session = AI_SESSIONS.get(user_id)
-    return bool(session) and time.time() - session["last_active"] < AI_SESSION_TIMEOUT_SECONDS
+    if not session:
+        return False
+    if time.time() - session["last_active"] >= AI_SESSION_TIMEOUT_SECONDS:
+        end_ai_session(user_id)
+        return False
+    scope = session.get("content_scope")
+    if scope is not None and not scope <= ai_allowed_rag_subjects(user_id):
+        end_ai_session(user_id)
+        return False
+    return True
 
 def start_ai_session(user_id: int, mode: str | None = None) -> None:
     AI_SESSIONS[user_id] = {
         "task": None, "messages": [], "rag_context": None, "bucket": None,
         "quick_answer": None, "last_active": time.time(), "processing": False, "mode": mode,
+        "user_id": user_id,
     }
 
 def end_ai_session(user_id: int) -> None:
@@ -5076,9 +5086,14 @@ def record_ai_attempts_cost(attempts_log: list) -> None:
 # разойтись по всем студентам, задавшим тот же вопрос, прежде чем админ её увидит) — см.
 # get_cached_ai_answer/submit_ai_answer_for_moderation ниже и админ-очередь модерации в
 # handlers/admin.py.
-def get_cached_ai_answer(fingerprint: str) -> str | None:
+def get_cached_ai_answer(fingerprint: str, user_id: int | None = None) -> str | None:
     entry = stats["ai_answer_cache"].get(fingerprint)
     if not entry or entry.get("status") != "approved":
+        return None
+    sources = entry.get("rag_subjects")
+    if user_id is not None and (not isinstance(sources, list) or not set(sources) <= ai_allowed_rag_subjects(user_id)):
+        return None
+    if ai_service.contains_internal_prompt(entry["answer"], entry.get("subject")):
         return None
     entry["hits"] = entry.get("hits", 0) + 1
     save_stats()
@@ -5098,14 +5113,14 @@ def get_cached_ai_answer(fingerprint: str) -> str | None:
 # одного и того же вопроса тут не совпадут, только буквально идентичный повторный ввод), но это
 # именно то, что реально накапливается на популярных вопросах из общей базы билетов/тестов, когда
 # разные студенты копируют один и тот же текст вопроса.
-def get_raw_text_precache_answer(text: str) -> tuple[str, str] | None:
+def get_raw_text_precache_answer(text: str, user_id: int | None = None) -> tuple[str, str] | None:
     """(answer, user_turn_content) при полном попадании — без единого обращения к модели, либо
     None (обычный путь: парсинг как раньше)."""
     raw_fingerprint = TaskRepresentation(raw_text=text).fingerprint()
     parsed_fingerprint = stats["ai_raw_text_aliases"].get(raw_fingerprint)
     if not parsed_fingerprint:
         return None
-    cached_answer = get_cached_ai_answer(parsed_fingerprint)
+    cached_answer = get_cached_ai_answer(parsed_fingerprint, user_id)
     if cached_answer is None:
         return None
     text_part = TaskRepresentation(raw_text=text).to_prompt_text()
@@ -5129,6 +5144,7 @@ def record_raw_text_alias(text: str, task) -> None:
 
 def submit_ai_answer_for_moderation(
     task, answer: str, confidence_action: str = ai_confidence.SERVE, confidence_reasons: list = None,
+    *, rag_subjects=(),
 ) -> None:
     """Не перезаписывает уже ОДОБРЕННУЮ запись тем же fingerprint'ом — она остаётся источником
     истины, пока админ не отклонит её отдельным действием. "pending"/"rejected" запись
@@ -5140,12 +5156,13 @@ def submit_ai_answer_for_moderation(
     get_next_pending_ai_cache_entry) и на то, что увидит админ на экране модерации."""
     fingerprint = task.fingerprint()
     existing = stats["ai_answer_cache"].get(fingerprint)
-    if existing and existing.get("status") == "approved":
+    if existing and existing.get("status") == "approved" and "rag_subjects" in existing:
         return
     stats["ai_answer_cache"][fingerprint] = {
         "question_preview": task.question_text()[:300],
         "answer": answer,
         "subject": task.subject,
+        "rag_subjects": sorted(rag_subjects),
         "status": "pending",
         "created_at": time.time(),
         "hits": existing.get("hits", 0) if existing else 0,
@@ -5188,6 +5205,24 @@ AI_LOW_CONFIDENCE_NOTE = (
     "обязательно сверь его с материалами курса, прежде чем полагаться на него."
 )
 
+def ai_allowed_rag_subjects(user_id: int) -> frozenset[str]:
+    from services import content_access, miniapp_policy
+
+    subjects = {"нормальная физиология", "оперативная хирургия", "биохимия", "латинский язык", "правоведение"}
+    tb = sys.modules[__name__]
+    privileged = miniapp_policy.full_content_access(tb, user_id)
+    for subject_id, name in {"biology": "биология", "physics": "физика", "chemistry": "химия"}.items():
+        if privileged or has_subject_access(user_id, subject_id):
+            subjects.add(name)
+    if privileged or content_access.can_visit(tb, user_id, "histology"):
+        subjects.add("гистология")
+    if not content_access.anatomy_maintenance_active(tb, user_id) and (
+        privileged or content_access.can_visit(tb, user_id, "anatomy")
+    ):
+        subjects.add("анатомия")
+    return frozenset(subjects)
+
+
 async def ensure_rag_context(session: dict) -> str:
     """Лениво считает session["rag_context"], если он ещё не считался (None — сентинел "не
     считали", в отличие от "" — "считали, снипетов не нашлось"). Первый ход сессии, попавший в
@@ -5195,7 +5230,9 @@ async def ensure_rag_context(session: dict) -> str:
     пользователь потом жмёт "Показать решение по шагам", этому второму, уже небесплатному
     запросу контекст всё-таки нужен, иначе подробный разбор проиграет в качестве без видимой
     причины. Безопасно вызывать повторно — второй вызов на той же сессии не платит снова."""
-    if session.get("rag_context") is not None:
+    user_id = session.get("user_id")
+    allowed = ai_allowed_rag_subjects(user_id) if user_id is not None else frozenset()
+    if session.get("rag_context") is not None and set(session.get("rag_subjects", ())) <= allowed:
         return session["rag_context"]
     if session.get("task") is None:
         return ""
@@ -5215,11 +5252,11 @@ async def ensure_rag_context(session: dict) -> str:
     subject_filter = subject_filters.get(
         session.get("mode") or getattr(session.get("task"), "subject", None)
     )
-    if subject_filter:
-        snippets, rag_usage = await ai_rag.search_for_task(session["task"], subject_filter=subject_filter)
-    else:
-        # Keep the ordinary call signature stable for existing integrations and test doubles.
-        snippets, rag_usage = await ai_rag.search_for_task(session["task"])
+    snippets, rag_usage = await ai_rag.search_for_task(
+        session["task"], subject_filter=subject_filter, allowed_subjects=allowed,
+    )
+    snippets = [entry for entry in snippets if entry["subject"] in allowed]
+    session["rag_subjects"] = {entry["subject"] for entry in snippets}
     if rag_usage.get("input_tokens"):
         record_ai_cost({**rag_usage, "provider": "openai-embeddings"})
     session["rag_context"] = ai_rag.format_context(snippets)
@@ -5277,7 +5314,9 @@ async def get_first_message_ai_answer(user_id: int, session: dict, task) -> tupl
     не отличалась по форме от того, что получилось бы при реальном обращении к модели."""
     session.setdefault("task", task)  # ensure_rag_context reads session["task"] — обычные хендлеры
     # уже выставляют его сами до вызова этой функции, но полагаться на внешнюю дисциплину незачем
-    cached_answer = get_cached_ai_answer(task.fingerprint())
+    session["user_id"] = user_id
+    session["content_scope"] = ai_allowed_rag_subjects(user_id)
+    cached_answer = get_cached_ai_answer(task.fingerprint(), user_id)
     if cached_answer is not None:
         session["quick_answer"] = cached_answer
         text_part = task.to_prompt_text()
@@ -5328,7 +5367,8 @@ async def get_first_message_ai_answer(user_id: int, session: dict, task) -> tupl
         task, validation, rag_grounded=bool(session.get("rag_context")),
         math_verification=math_verification, mcq_verification=mcq_verification,
     )
-    submit_ai_answer_for_moderation(task, answer, decision.action, decision.reasons)
+    submit_ai_answer_for_moderation(task, answer, decision.action, decision.reasons,
+                                    rag_subjects=session.get("rag_subjects", ()))
     session["quick_answer"] = answer
 
     display_answer = answer + AI_LOW_CONFIDENCE_NOTE if decision.action != ai_confidence.SERVE else answer
@@ -5682,8 +5722,9 @@ async def handle_ai_text_input(message: Message):
         thinking = await message.answer("🤖 Разбираю задание, подожди немного...")
         try:
             if is_first:
-                precache = get_raw_text_precache_answer(message.text)
+                precache = get_raw_text_precache_answer(message.text, user_id)
                 if precache is not None:
+                    session["content_scope"] = ai_allowed_rag_subjects(user_id)
                     # буквально тот же сырой текст уже встречался и разобрался в одобренный кэш —
                     # ни vision-парсер, ни RAG, ни solver не трогаются вообще (см. комментарий у
                     # get_raw_text_precache_answer)
