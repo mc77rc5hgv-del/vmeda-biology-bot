@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from web_api.main import app
+from web_api.routers.anatomy_runs import ratings
 from web_api.routers.subjects import _media_file
 from web_api.sync_transport import BotGateway, OwnerGuard
 
@@ -44,6 +45,22 @@ async def test_internal_auth_runs_before_reading_the_body():
     guarded = OwnerGuard(unused, 'synthetic-test-secret', internal_only=True)
     await guarded({'type': 'http', 'path': '/internal/sync/learning/get_state', 'headers': []}, unused, send)
     assert sent[0]['status'] == 403
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_returns_display_fields_only(monkeypatch):
+    import telegram_bot as tb
+
+    user_id = '123456789'
+    monkeypatch.setitem(tb.stats['user_names'], user_id, f'Пользователь {user_id}')
+    monkeypatch.delitem(tb.stats['user_username'], user_id, raising=False)
+    monkeypatch.setattr('services.anatomy_sync.scores', lambda *_args: {
+        user_id: {'correct': 8, 'total': 10, 'attempts': 1, 'internal_note': 'synthetic-only'},
+    })
+    result = await ratings('part', int(user_id), tb)
+    assert result == {'own_rank': 1, 'entries': [
+        {'rank': 1, 'name': 'Участник', 'correct': 8, 'total': 10, 'attempts': 1},
+    ]}
 
 
 @pytest.mark.asyncio
