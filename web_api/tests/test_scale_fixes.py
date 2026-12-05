@@ -154,6 +154,23 @@ def test_offsite_backup_restores_all_fields_and_never_overwrites(tmp_path):
         verify_restore(bundle, folder)
 
 
+def test_offsite_restore_rejects_archive_without_complete_verification(tmp_path):
+    import io
+    import tarfile
+    from services.offsite_backup import verify_restore
+
+    bundle = io.BytesIO()
+    with tarfile.open(fileobj=bundle, mode='w:gz') as archive:
+        for name, blob in [('stats.json', b'{"total_users":[]}'), ('manifest.json', b'{}')]:
+            member = tarfile.TarInfo(name)
+            member.size = len(blob)
+            archive.addfile(member, io.BytesIO(blob))
+    target = tmp_path / 'restore'
+    with pytest.raises(RuntimeError, match='does not describe every file'):
+        verify_restore(bundle.getvalue(), target)
+    assert not target.exists()
+
+
 def test_s3_verifies_download_and_is_private_authenticated(tmp_path):
     import httpx
     from services.offsite_backup import snapshot, S3Store

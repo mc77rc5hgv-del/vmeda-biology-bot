@@ -59,22 +59,31 @@ def snapshot(directory, names):
 
 def verify_restore(bundle, destination):
     destination = Path(destination)
-    destination.mkdir(mode=0o700, parents=True, exist_ok=False)  # NEVER replace an existing dir
     allowed = {'stats.json', 'billing.sqlite3', 'miniapp_learning.sqlite3', 'broadcast.sqlite3', 'manifest.json'}
     with tarfile.open(fileobj=io.BytesIO(bundle), mode='r:gz') as archive:
         members = archive.getmembers()
         if any(m.name not in allowed or not m.isfile() or m.size > 512 * 1024 * 1024 for m in members):
             raise RuntimeError('Invalid backup member')
-        if len({m.name for m in members}) != len(members):
+        names = {m.name for m in members}
+        if len(names) != len(members):
             raise RuntimeError('Duplicate backup member')
+        if 'manifest.json' not in names or len(names) < 2 or archive.getmember('manifest.json').size > 4096:
+            raise RuntimeError('Backup manifest is missing or invalid')
+        manifest = json.load(archive.extractfile('manifest.json'))
+        if not isinstance(manifest, dict) or set(manifest) != names - {'manifest.json'}:
+            raise RuntimeError('Backup manifest does not describe every file')
+        for name, expected in manifest.items():
+            if (not isinstance(expected, dict) or type(expected.get('bytes')) is not int
+                    or expected['bytes'] != archive.getmember(name).size
+                    or not isinstance(expected.get('sha256'), str)
+                    or len(expected['sha256']) != 64):
+                raise RuntimeError('Invalid backup file metadata')
+        destination.mkdir(mode=0o700, parents=True, exist_ok=False)  # NEVER replace an existing dir
         for member in members:
             with (destination / member.name).open('xb') as stream:
                 os.chmod(stream.name, 0o600)
                 stream.write(archive.extractfile(member).read())
-    manifest = json.loads((destination / 'manifest.json').read_bytes())
     for name, expected in manifest.items():
-        if name not in allowed - {'manifest.json'}:
-            raise RuntimeError('Invalid manifest')
         raw = (destination / name).read_bytes()
         if len(raw) != expected['bytes'] or hashlib.sha256(raw).hexdigest() != expected['sha256']:
             raise RuntimeError('Backup checksum failed')
