@@ -283,7 +283,8 @@ async def main():
         payment_buttons = exam_preview.answer.await_args.kwargs['reply_markup'].inline_keyboard
         payment_actions = {item.callback_data or '' for row in payment_buttons for item in row}
         assert f'buy_sub_stars:{tier_id}' in payment_actions
-        assert not any(item.startswith(('buy_sub_sbp:', 'buy_sub_rubles:')) for item in payment_actions)
+        assert f'buy_sub_sbp:{tier_id}' in payment_actions
+        assert not any(item.startswith('buy_sub_rubles:') for item in payment_actions)
 
     exam_cb.data = 'admin_announce_study_trial'
     await tb.admin_handlers.cb_admin_announce_study(exam_cb)

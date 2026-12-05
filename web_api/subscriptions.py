@@ -15,7 +15,7 @@ LEGACY_PREFIX = 'sub_stars_'
 SUBJECTS = {'biology': 'Биология', 'physics': 'Физика', 'chemistry': 'Химия'}
 SUPPORT_URL = 'https://t.me/vmeda_helper'
 LEGACY_PAYMENT_NOTICE = (
-    'Новые подписки оформляются через Telegram Stars. '
+    'Открой раздел подписок, чтобы оформить новый счёт доступным способом. '
     'Если ты уже оплатил прежний счёт или сделал перевод, проверь историю или напиши /paysupport.'
 )
 _pending_checkouts: dict[int, tuple[str, float]] = {}

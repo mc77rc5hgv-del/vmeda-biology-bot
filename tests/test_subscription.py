@@ -203,20 +203,28 @@ async def check_sbp_bot_routes():
     before = copy.deepcopy(tb.stats)
     with patch.object(tb, '_billing_runtime', fake, create=True):
         data = kb_data(tb.get_sub_tier_keyboard(21))
-        assert 'buy_sub_stars:21' in data and not any((item or '').startswith(('buy_sub_sbp:', 'buy_sub_rubles:')) for item in data)
+        assert 'buy_sub_stars:21' in data and 'buy_sub_sbp:21' in data
         data = kb_data(tb.get_sub_subject_keyboard(20, 'biology'))
-        assert 'buy_sub_stars_subj:20:biology' in data and not any((item or '').startswith(('buy_sub_sbp:', 'buy_sub_rubles_subj:')) for item in data)
+        assert 'buy_sub_stars_subj:20:biology' in data and 'buy_sub_sbp:20:biology' in data
         cb = FakeCB('buy_sub_sbp:21', uid=uid); cb.id = 'fake-callback-123'
+        cb.message.chat = SimpleNamespace(type='group')
         await tb.cb_buy_sub_sbp(cb)
         fake.checkout.assert_not_awaited()
-        assert cb._answers[0][1] is True and 'Stars' in cb._answers[0][0]
-        await tb.cb_check_sbp(FakeCB('check_sbp:' + row['id'], uid=uid + 1))
+        assert cb._answers[0][1] is True and 'личном' in cb._answers[0][0]
+        cb.message.chat.type = 'private'
+        await tb.cb_buy_sub_sbp(cb)
+        fake.checkout.assert_awaited_once_with(uid, 21, None, 'bot_fake-callback-123', 'bot')
+        assert cb.message.answers[0][1].inline_keyboard[0][0].url == row['url']
+        wrong_user = FakeCB('check_sbp:' + row['id'], uid=uid + 1)
+        wrong_user.message.chat = SimpleNamespace(type='private')
+        await tb.cb_check_sbp(wrong_user)
         fake.check.assert_not_awaited()
         cb = FakeCB('check_sbp:' + row['id'], uid=uid)
+        cb.message.chat = SimpleNamespace(type='private')
         await tb.cb_check_sbp(cb)
         assert 'активирована' in cb.message.answers[0][0]
     assert tb.stats == before
-    print('SBP bot: old invoices and owner isolation without new bank or card checkout: OK')
+    print('SBP bot: private checkout, signed payment verification and owner isolation: OK')
 
 
 async def main():
@@ -701,8 +709,8 @@ async def main():
 
     cb4 = FakeCB("buy_sub_rubles:22", uid=non_admin)
     await tb.cb_buy_sub_rubles(cb4)
-    assert not cb4.message.edits and "Stars" in cb4._answers[0][0]
-    print("Legacy card button explains Stars without creating a payment request: OK")
+    assert not cb4.message.edits and "/paysupport" in cb4._answers[0][0]
+    print("Legacy card button points to subscriptions and support without creating a payment request: OK")
 
     # 15b. Subject-choice purchase flow end-to-end (rubles), now on new tier 20
     cb_subj = FakeCB("sub_subject:20:biology", uid=non_admin)
@@ -719,7 +727,7 @@ async def main():
 
     cb_rub_subj = FakeCB("buy_sub_rubles_subj:20:biology", uid=non_admin)
     await tb.cb_buy_sub_rubles_subj(cb_rub_subj)
-    assert not cb_rub_subj.message.edits and "Stars" in cb_rub_subj._answers[0][0]
+    assert not cb_rub_subj.message.edits and "/paysupport" in cb_rub_subj._answers[0][0]
 
     # 16. Stars purchase flow: send_invoice captured, payload encodes tier (and subject, if any)
     orig_send_invoice = tb.bot.send_invoice

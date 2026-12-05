@@ -4094,6 +4094,8 @@ def get_sub_tier_text(tier_id: int, user_id: int | None = None) -> str:
     return "\n".join(lines)
 
 def get_sub_tier_keyboard(tier_id: int, user_id: int | None = None):
+    from services.payments.runtime import available
+
     cfg = _subscription_quote(tier_id, user_id)
     builder = InlineKeyboardBuilder()
     if cfg.get("subject_choice_required"):
@@ -4102,6 +4104,8 @@ def get_sub_tier_keyboard(tier_id: int, user_id: int | None = None):
         builder.button(text="🧪 Химия", callback_data=f"sub_subject:{tier_id}:chemistry")
         builder.adjust(1)
     else:
+        if available(sys.modules[__name__]):
+            builder.button(text=f"🏦 СБП · {cfg['price_rub']} ₽", callback_data=f"buy_sub_sbp:{tier_id}")
         builder.button(style="primary", text=f"⭐ Оплатить {cfg['price_stars']} звёзд", callback_data=f"buy_sub_stars:{tier_id}")
         builder.adjust(1)
     nxt_kb = get_tier_upsell_keyboard(tier_id)
@@ -4110,9 +4114,13 @@ def get_sub_tier_keyboard(tier_id: int, user_id: int | None = None):
     builder.row(InlineKeyboardButton(text="🔙 Назад", callback_data="subscription_menu"))
     return builder.as_markup()
 
-def get_sub_subject_keyboard(tier_id: int, subject: str):
-    cfg = SUBSCRIPTION_TIERS[tier_id]
+def get_sub_subject_keyboard(tier_id: int, subject: str, user_id: int | None = None):
+    from services.payments.runtime import available
+
+    cfg = _subscription_quote(tier_id, user_id)
     builder = InlineKeyboardBuilder()
+    if available(sys.modules[__name__]):
+        builder.button(text=f"🏦 СБП · {cfg['price_rub']} ₽", callback_data=f"buy_sub_sbp:{tier_id}:{subject}")
     builder.button(
         style="primary", text=f"⭐ Оплатить {cfg['price_stars']} звёзд",
         callback_data=f"buy_sub_stars_subj:{tier_id}:{subject}"
@@ -4310,7 +4318,7 @@ async def cb_sub_subject(callback: CallbackQuery):
         "\n"
         "Выбери способ оплаты:"
     )
-    await safe_edit_text(callback.message, text, parse_mode="HTML", reply_markup=get_sub_subject_keyboard(tier_id, subject))
+    await safe_edit_text(callback.message, text, parse_mode="HTML", reply_markup=get_sub_subject_keyboard(tier_id, subject, callback.from_user.id))
 
 @dp.callback_query(F.data.startswith("buy_sub_stars:"))
 async def cb_buy_sub_stars(callback: CallbackQuery):
@@ -4345,19 +4353,52 @@ async def cb_buy_sub_stars_subj(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("buy_sub_sbp:"))
 async def cb_buy_sub_sbp(callback: CallbackQuery):
-    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+    from services.payments.contracts import PaymentMismatch, ProviderNotReady
+    from services.payments.runtime import runtime
 
-    await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
+    if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
+        await callback.answer("Открой оплату в личном чате с ботом.", show_alert=True)
+        return
+    parts = callback.data.split(":")
+    if len(parts) not in (2, 3) or not parts[1].isdigit():
+        await callback.answer("Тариф не найден", show_alert=True)
+        return
+    tier_id = int(parts[1])
+    subject = parts[2] if len(parts) == 3 else None
+    service = runtime(sys.modules[__name__])
+    if not service:
+        await callback.answer("СБП временно недоступна", show_alert=True)
+        return
+    await callback.answer()
+    try:
+        row = await service.checkout(callback.from_user.id, tier_id, subject, f"bot_{callback.id}", "bot")
+    except PaymentMismatch:
+        await callback.message.answer("Счёт требует проверки. Проверь историю СБП перед повтором.")
+        return
+    except (ProviderNotReady, ValueError) as exc:
+        await callback.message.answer(str(exc))
+        return
+    url = service.checkout_url(row)
+    builder = InlineKeyboardBuilder()
+    if url and row["state"] == "pending":
+        builder.button(text="Перейти к оплате СБП", url=url)
+    builder.button(text="Проверить оплату", callback_data=f"check_sbp:{row['id']}")
+    builder.adjust(1)
+    await callback.message.answer(f"Счёт СБП на {row['amount_minor'] / 100:g} ₽. Подписка активируется после подтверждения.",
+                                  reply_markup=builder.as_markup())
 
 
 @dp.callback_query(F.data == "sbp_history")
 async def cb_sbp_history(callback: CallbackQuery):
     from services.payments.runtime import runtime
+    if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
+        await callback.answer("История платежей доступна в личном чате с ботом.", show_alert=True)
+        return
     service = runtime(sys.modules[__name__])
     await callback.answer()
-    rows = service.ledger.history(callback.from_user.id, limit=8) if service else []
+    rows = [row for row in service.ledger.history(callback.from_user.id) if row.get('kind') != 'manual'][:8] if service else []
     if not rows:
-        await callback.message.answer("Платежей СБП пока нет. Новые подписки можно оплатить через Stars.")
+        await callback.message.answer("Платежей СБП пока нет.")
         return
     lines = ["🏦 Мои платежи СБП"]
     builder = InlineKeyboardBuilder()
@@ -4369,7 +4410,7 @@ async def cb_sbp_history(callback: CallbackQuery):
         lines.append(f"\n{row['amount_minor']/100:g}₽ · {product} · {label}\n{row['id']}")
         checkout_url = service.checkout_url(row)
         if row['state'] == 'pending':
-            if row.get('kind') == 'badge' and checkout_url:
+            if checkout_url:
                 builder.button(text=f"СБП {row['amount_minor']/100:g}₽ · продолжить", url=checkout_url)
             builder.button(text="Проверить " + row['id'][-6:], callback_data='check_sbp:' + row['id'])
     builder.button(text="🔙 Подписки", callback_data="subscription_menu")
@@ -4380,9 +4421,12 @@ async def cb_sbp_history(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("check_sbp:"))
 async def cb_check_sbp(callback: CallbackQuery):
     from services.payments.runtime import runtime
+    if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
+        await callback.answer("Проверь платёж в личном чате с ботом.", show_alert=True)
+        return
     service = runtime(sys.modules[__name__])
     row = service.ledger.get(callback.data.split(":", 1)[1]) if service else None
-    if not row or row['user_id'] != callback.from_user.id:
+    if not row or row['user_id'] != callback.from_user.id or row.get('kind') == 'manual':
         await callback.answer("Платёж не найден", show_alert=True)
         return
     await callback.answer()

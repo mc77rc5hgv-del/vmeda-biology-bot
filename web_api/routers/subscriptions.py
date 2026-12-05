@@ -2,15 +2,17 @@
 import re
 import time
 
-from services.miniapp_testers import has_test_access
-
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import LabeledPrice
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+
+from services.miniapp_testers import has_test_access
+from services.payments.contracts import PaymentMismatch, ProviderNotReady
+from services.payments.runtime import available, runtime
 
 from ..deps import get_current_user_id, get_fresh_bot_module
-from ..subscriptions import LEGACY_PAYMENT_NOTICE, SUBJECTS, invoice_fields, iso, payment_receipt, purchase_reason, validate_tier
+from ..subscriptions import SUBJECTS, invoice_fields, iso, payment_receipt, purchase_reason, validate_tier
 from .access import get_subject_access
 from .subjects import list_subjects
 
@@ -61,7 +63,7 @@ def _catalog(tb, user_id):
     cfg = tb.SUBSCRIPTION_TIERS.get(sub.get('tier'), {}) if sub else {}
     unlimited = has_test_access(tb, user_id) or tb.has_unlimited_ai(user_id)
     limit_type, limit = tb._sub_ai_plan(user_id)
-    return {'plans': plans, 'sbp_available': False, 'current': {'active': active, 'tier_id': sub.get('tier') if sub else None,
+    return {'plans': plans, 'sbp_available': available(tb), 'current': {'active': active, 'tier_id': sub.get('tier') if sub else None,
             'title': cfg.get('title'), 'expires_at': iso(sub.get('expires')) if sub else None,
             'restricted_subject': sub.get('restricted_subject') if sub else None,
             'benefits': cfg.get('benefits', []), 'ai_remaining': None if unlimited else tb.ai_requests_left(user_id),
@@ -98,7 +100,6 @@ async def invoice(body: InvoiceRequest, user_id: int = Depends(get_current_user_
 @router.get('/payments/{payment_id}')
 async def payment(payment_id: str, user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
     if re.fullmatch(r'sbp_[a-f0-9]{32}', payment_id):
-        from services.payments.runtime import runtime
         service = runtime(tb)
         row = service.ledger.get(payment_id) if service else None
         if not row or row['user_id'] != user_id or row.get('kind', 'subscription') != 'subscription':
@@ -112,24 +113,37 @@ async def payment(payment_id: str, user_id: int = Depends(get_current_user_id), 
 
 
 class SbpRequest(InvoiceRequest):
-    request_key: str
+    request_key: str = Field(pattern=r'^[A-Za-z0-9_-]{8,96}$')
+    expected_price: StrictInt | None = Field(default=None, gt=0)
 
 
 @router.post('/sbp')
 async def sbp(body: SbpRequest, user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
-    raise HTTPException(410, detail=LEGACY_PAYMENT_NOTICE)
+    service = runtime(tb)
+    if not service:
+        raise HTTPException(503, detail='СБП временно недоступна')
+    try:
+        row = await service.checkout(user_id, body.tier_id, body.subject, body.request_key, 'miniapp',
+                                     expected_price=body.expected_price)
+    except PaymentMismatch as exc:
+        raise HTTPException(503, detail='Счёт требует проверки. Проверь историю платежей перед повтором.') from exc
+    except ProviderNotReady as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    return {'url': service.checkout_url(row) if row['state'] == 'pending' else None,
+            'payment_id': row['id'], 'amount_minor': row['amount_minor']}
 
 
 @router.get('/history')
 async def history(user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
-    from services.payments.runtime import runtime
     service = runtime(tb)
-    return {'payments': [{**service.public(row), 'url': None} for row in service.ledger.history(user_id) if row.get('kind', 'subscription') == 'subscription'] if service else []}
+    return {'payments': [{**service.public(row), 'url': service.checkout_url(row) if row['state'] == 'pending' else None}
+                         for row in service.ledger.history(user_id) if row.get('kind', 'subscription') == 'subscription'] if service else []}
 
 
 @router.get('/admin/sbp')
 async def sbp_statistics(offset: int = 0, user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
-    from services.payments.runtime import runtime
     if not tb.is_admin(user_id):
         raise HTTPException(403, detail='Нет доступа')
     service = runtime(tb)
@@ -150,8 +164,6 @@ class ReconcileRequest(BaseModel):
 @router.post('/admin/sbp/{order_id}/reconcile')
 async def reconcile_payment(order_id: str, body: ReconcileRequest,
                             user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
-    from services.payments.runtime import runtime
-    from services.payments.contracts import PaymentMismatch, ProviderNotReady
     if not tb.is_admin(user_id):
         raise HTTPException(403, detail='Нет доступа')
     service = runtime(tb)
@@ -173,8 +185,6 @@ async def reconcile_payment(order_id: str, body: ReconcileRequest,
 async def codeepay_webhook(request: Request, secret: str | None = None, tb=Depends(get_fresh_bot_module)):
     import hmac
     import json
-    from services.payments.runtime import runtime
-    from services.payments.contracts import ProviderNotReady, PaymentMismatch
     service = runtime(tb)
     if not service or secret is not None and not hmac.compare_digest(secret.encode(), service.provider.config.webhook_secret.encode()):
         raise HTTPException(404, detail='Не найдено')
