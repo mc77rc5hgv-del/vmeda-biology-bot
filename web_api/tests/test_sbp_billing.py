@@ -61,12 +61,38 @@ async def test_manual_invoice_tracks_verified_payment_without_granting_a_subscri
     assert service.ledger.get(row['id'])['state'] == 'pending'
     await service.settle(row, paid(row))
     await service.settle(row, paid(row))
+    with pytest.raises(PaymentMismatch):
+        await service.settle(second, paid(second, event_id=paid(row).event_id))
+    assert service.ledger.get(second['id'])['state'] == 'pending'
     assert service.ledger.get(row['id'])['state'] == 'applied'
     assert service.tb.stats == stats_before
     await flush_notifications(service)
     await flush_notifications(service)
     service.tb.bot.send_message.assert_awaited_once()
     assert service.tb.bot.send_message.await_args.args[0] == admin
+
+
+@pytest.mark.asyncio
+async def test_callback_uses_local_order_state_before_provider_requests(service):
+    service.provider.fetch_payment = AsyncMock()
+    assert await service.accept_callback('synthetic-unknown-order') is None
+    service.provider.fetch_payment.assert_not_awaited()
+    admin_id = next(iter(service.tb.ADMIN_IDS))
+    order = await service.checkout_manual(admin_id, 449, 'Synthetic', 'manual-callback')
+    service.provider.fetch_payment.return_value = paid(order)
+    assert (await service.accept_callback(order['provider_id']))['state'] == 'applied'
+    assert (await service.accept_callback(order['provider_id']))['state'] == 'applied'
+    service.provider.fetch_payment.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_confirmed_ledger_state_cannot_regress(service):
+    row = await service.checkout_manual(next(iter(service.tb.ADMIN_IDS)), 449, 'Synthetic', 'manual-confirmed')
+    service.ledger.update(row['id'], 'confirmed', charge_id='synthetic-charge')
+    service.ledger.update(row['id'], 'pending')
+    assert service.ledger.get(row['id'])['state'] == 'confirmed'
+    with pytest.raises(PaymentMismatch):
+        service.ledger.update(row['id'], 'confirmed', charge_id='different-charge')
 
 
 @pytest.mark.asyncio

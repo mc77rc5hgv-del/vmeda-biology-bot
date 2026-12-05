@@ -194,7 +194,7 @@ async def codeepay_webhook(request: Request, secret: str | None = None, tb=Depen
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(400, detail='Некорректное уведомление') from exc
     try:
-        await service.recover_provider(provider_id)
+        await service.accept_callback(provider_id)
     except ProviderNotReady as exc:
         raise HTTPException(503, detail='Повтори уведомление') from exc
     except PaymentMismatch as exc:
