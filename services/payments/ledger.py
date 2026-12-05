@@ -6,6 +6,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .contracts import PaymentMismatch
+
 
 class BillingLedger:
     def __init__(self, path):
@@ -24,6 +26,7 @@ class BillingLedger:
               net_minor INTEGER, fee_minor INTEGER, charge_id TEXT, checked REAL DEFAULT 0,
               UNIQUE(user_id, request_key));
             CREATE INDEX IF NOT EXISTS billing_pending ON orders(state, checked);
+            CREATE INDEX IF NOT EXISTS billing_charges ON orders(charge_id) WHERE charge_id IS NOT NULL;
             CREATE TABLE IF NOT EXISTS events (
               id INTEGER PRIMARY KEY, order_id TEXT NOT NULL, at REAL NOT NULL,
               state TEXT NOT NULL, details TEXT NOT NULL);
@@ -94,15 +97,25 @@ class BillingLedger:
         if not set(values) <= {'provider_id', 'url', 'reason', 'net_minor', 'fee_minor', 'charge_id', 'checked'}:
             raise ValueError('Immutable quote cannot change')
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
             now = time.time()
-            old = db.execute('SELECT state FROM orders WHERE id=?', (order_id,)).fetchone()
+            old = db.execute('SELECT state, provider_id, charge_id FROM orders WHERE id=?', (order_id,)).fetchone()
             if not old:
                 raise ValueError('Unknown order')
+            for identity in ('provider_id', 'charge_id'):
+                if identity in values and old[identity] is not None and old[identity] != values[identity]:
+                    raise PaymentMismatch('Stored payment identity cannot change')
             # A callback / poll can never downgrade a durable settled receipt.
             if old['state'] in ('applied', 'resolved_keep') and state != old['state']:
                 return
             if old['state'] == 'review' and state != 'review' and not (resolve_review and state in ('applied', 'resolved_keep')):
                 return
+            if old['state'] == 'confirmed' and state not in ('confirmed', 'applied', 'review', 'resolved_keep'):
+                return
+            if (charge := values.get('charge_id')) and db.execute(
+                'SELECT 1 FROM orders WHERE charge_id=? AND id<>? LIMIT 1', (charge, order_id),
+            ).fetchone():
+                raise PaymentMismatch('Charge already belongs to another order')
             sets = ','.join(f'{key}=?' for key in values)
             db.execute('UPDATE orders SET state=?,updated=?' + (',' + sets if sets else '') + ' WHERE id=?',  # noqa: S608 - column names strictly allowlisted above
                        (state, now, *values.values(), order_id))
@@ -115,6 +128,13 @@ class BillingLedger:
             # Keep failed/cancelled orders recoverable: delayed bank settlements are possible.
             return [dict(row) for row in db.execute('SELECT * FROM orders WHERE provider_id IS NOT NULL AND state NOT IN ("applied","review","resolved_keep") AND checked < ? - CASE WHEN created > ? - 3600 THEN 15 WHEN created > ? - 86400 THEN 300 ELSE 3600 END ORDER BY checked LIMIT ?',
                                                     (time.time(), time.time(), time.time(), limit))]
+
+    def has_unbound_order(self):
+        with self.connect() as db:
+            return bool(db.execute('''
+                SELECT 1 FROM orders WHERE provider_id IS NULL
+                  AND state IN ('creating', 'creation_unknown', 'creation_closed') LIMIT 1
+            ''').fetchone())
 
     def uncertain_creation(self, user_id, *, newer_than=None, manual=False):
         with self.connect() as db:

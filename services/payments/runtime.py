@@ -41,6 +41,7 @@ class BillingRuntime:
         self.last_poll_at = 0
         self.last_poll_progress_at = 0
         self._recover_waiting = 0
+        self._unknown_callback_inflight = False
         self._create_waiting = 0
         self._checkout_deadline = min(60, getattr(provider.config, 'timeout_seconds', 15) + 2)
         self._max_create_waiting = max(4, min(8, 4 * int(60 / self._checkout_deadline)))
@@ -193,6 +194,20 @@ class BillingRuntime:
             return await self._recover_provider(provider_id, expected_order=expected_order, actor=actor, note=note)
         finally:
             self._recover_waiting -= 1
+
+    async def accept_callback(self, provider_id):
+        row = self.ledger.by_provider(provider_id)
+        if row:
+            return await self.check(row)
+        if not self.ledger.has_unbound_order():
+            return None
+        if self._unknown_callback_inflight:
+            raise ProviderNotReady('Сверка занята. Повтори уведомление.')
+        self._unknown_callback_inflight = True
+        try:
+            return await self.recover_provider(provider_id)
+        finally:
+            self._unknown_callback_inflight = False
 
     async def _recover_provider(self, provider_id, *, expected_order=None, actor=None, note=''):
         # User/callback supplied IDs are only hints. Fresh merchant-authenticated

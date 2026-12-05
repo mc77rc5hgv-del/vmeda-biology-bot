@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 
 TTL = 300
+ADMIN_SESSION_TTL = 30 * 60
 MAX_PENDING = 1024
 PAYLOAD_PREFIX = 'web_login_'
 KEY = re.compile(r'[A-Za-z0-9_-]{22}')
@@ -22,6 +23,7 @@ class Challenge:
 
 
 pending: dict[str, Challenge] = {}
+admin_sessions: dict[str, tuple[int, float]] = {}
 
 
 def origin() -> str:
@@ -63,3 +65,28 @@ def redeem(cookie: str, code: str) -> int | None:
     if entry.attempts >= 5:
         pending.pop(key)
     return None
+
+
+def new_admin_session(user_id: int) -> str:
+    now = time.monotonic()
+    for token, (_, deadline) in list(admin_sessions.items()):
+        if deadline <= now:
+            admin_sessions.pop(token)
+    token = secrets.token_urlsafe(32)
+    admin_sessions[token] = (user_id, now + ADMIN_SESSION_TTL)
+    return token
+
+
+def admin_session_active(token: str, user_id: int) -> bool:
+    entry = admin_sessions.get(token)
+    if not entry:
+        return False
+    owner, deadline = entry
+    if deadline <= time.monotonic():
+        admin_sessions.pop(token)
+        return False
+    return owner == user_id
+
+
+def revoke_admin_session(token: str) -> None:
+    admin_sessions.pop(token, None)

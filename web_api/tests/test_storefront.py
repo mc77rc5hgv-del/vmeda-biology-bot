@@ -1,5 +1,8 @@
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
+from unittest.mock import AsyncMock
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -25,7 +28,7 @@ def test_browser_checkout_uses_only_the_telegram_account_that_redeemed_the_code(
         def checkout_url(self, row):
             return 'https://codeepay.xyz/checkout'
 
-    bot = SimpleNamespace(stats={}, _billing_runtime=Billing())
+    bot = SimpleNamespace(stats={}, is_admin=lambda _: False, _billing_runtime=Billing())
     with monkeypatch.context() as patch:
         patch.setitem(app.dependency_overrides, get_fresh_bot_module, lambda: bot)
         with TestClient(app, base_url=ORIGIN) as browser, TestClient(app, base_url=ORIGIN) as other:
@@ -60,6 +63,7 @@ def test_manual_invoice_routes_require_admin_and_keep_creator_history_separate(m
     from web_api.session import create_session_token
 
     monkeypatch.setenv('VMEDA_STOREFRONT_ORIGIN', ORIGIN)
+    monkeypatch.setattr(storefront_login, 'admin_sessions', {})
     calls = []
 
     class Billing:
@@ -81,5 +85,38 @@ def test_manual_invoice_routes_require_admin_and_keep_creator_history_separate(m
             browser.cookies.set(storefront.SESSION, create_session_token(67890, storefront.session_secret()))
             assert browser.get(ROOT + '/admin/orders').status_code == 403
             browser.cookies.set(storefront.SESSION, create_session_token(12345, storefront.session_secret()))
+            assert browser.get(ROOT + '/admin/orders').status_code == 401
+            login = browser.post(ROOT + '/login/start', headers={'Origin': ORIGIN}).json()
+            payload = parse_qs(urlsplit(login['url']).query)['start'][0]
+            key = payload.removeprefix(storefront_login.PAYLOAD_PREFIX)
+            code = storefront_login.issue(key, 12345)
+            assert browser.post(ROOT + '/login/finish', headers={'Origin': ORIGIN}, json={'code': code}).status_code == 200
             assert browser.get(ROOT + '/admin/orders?offset=30').json()['available']
             assert calls == [(12345, 31, 30)]
+            with TestClient(app, base_url=ORIGIN) as old_browser:
+                old_browser.cookies.update(browser.cookies)
+                assert browser.post(ROOT + '/logout', headers={'Origin': ORIGIN}, json={}).status_code == 200
+                assert old_browser.get(ROOT + '/admin/orders').status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_bot_issues_storefront_codes_only_in_private_chat(monkeypatch):
+    import telegram_bot as tb
+
+    monkeypatch.setenv('VMEDA_STOREFRONT_ORIGIN', ORIGIN)
+    monkeypatch.setattr(storefront_login, 'pending', {})
+    monkeypatch.setattr(tb, 'save_stats', lambda: None)
+    monkeypatch.setitem(tb.stats, 'total_users', set())
+    monkeypatch.setitem(tb.stats, 'start_count', 0)
+    challenge, _ = storefront_login.begin()
+    message = SimpleNamespace(
+        text=f'/start {storefront_login.PAYLOAD_PREFIX}{challenge}',
+        from_user=SimpleNamespace(id=12345), chat=SimpleNamespace(type='group'), answer=AsyncMock(),
+    )
+    await tb.cmd_start(message)
+    assert storefront_login.pending[challenge].code is None
+    assert '<code>' not in message.answer.await_args.args[0]
+    message.chat.type = 'private'
+    await tb.cmd_start(message)
+    code = storefront_login.pending[challenge].code
+    assert code and f'<code>{code}</code>' in message.answer.await_args.args[0]

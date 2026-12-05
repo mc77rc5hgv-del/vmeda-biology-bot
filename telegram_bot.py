@@ -2823,6 +2823,9 @@ async def cmd_start(message: Message):
 
     payload = message.text.split(maxsplit=1)
     if len(payload) > 1 and payload[1].startswith(storefront_login.PAYLOAD_PREFIX):
+        if getattr(getattr(message, "chat", None), "type", None) != "private":
+            await message.answer("Для получения кода открой личный чат с ботом.")
+            return
         key = payload[1].removeprefix(storefront_login.PAYLOAD_PREFIX)
         code = storefront_login.issue(key, user_id) if storefront_login.origin() else None
         if code is None:

@@ -18,6 +18,7 @@ from .subscriptions import InvoiceRequest, _catalog
 
 PREFIX = '/api/v1/web-store'
 SESSION = '__Host-vmeda-store-session'
+ADMIN_SESSION = '__Host-vmeda-store-admin'
 CHALLENGE = '__Host-vmeda-store-challenge'
 SOURCE = 'web_store'
 ASSETS = Path(__file__).resolve().parents[1] / 'storefront_assets'
@@ -103,11 +104,18 @@ async def finish_login(body: Code, request: Request, response: Response, tb=Depe
         raise HTTPException(403, BLOCKED_MESSAGE)
     cookie(response, CHALLENGE, '', 0)
     cookie(response, SESSION, create_session_token(user_id, session_secret()), SESSION_TTL_SECONDS)
+    storefront_login.revoke_admin_session(request.cookies.get(ADMIN_SESSION, ''))
+    if tb.is_admin(user_id):
+        cookie(response, ADMIN_SESSION, storefront_login.new_admin_session(user_id), storefront_login.ADMIN_SESSION_TTL)
+    else:
+        cookie(response, ADMIN_SESSION, '', 0)
     return {'ok': True}
 
 
 @router.post('/logout', dependencies=[Depends(enabled)])
-async def logout(response: Response):
+async def logout(request: Request, response: Response):
+    storefront_login.revoke_admin_session(request.cookies.get(ADMIN_SESSION, ''))
+    cookie(response, ADMIN_SESSION, '', 0)
     cookie(response, SESSION, '', 0)
     cookie(response, CHALLENGE, '', 0)
     return {'ok': True}
@@ -158,9 +166,11 @@ async def checkout(body: Checkout, user_id: int = Depends(store_user), tb=Depend
     return order_summary(service, row)
 
 
-def store_admin(user_id: int = Depends(store_user), tb=Depends(get_fresh_bot_module)):
+async def store_admin(request: Request, user_id: int = Depends(store_user), tb=Depends(get_fresh_bot_module)):
     if not tb.is_admin(user_id):
         raise HTTPException(403, 'Этот кабинет доступен только администраторам VMEDA')
+    if not storefront_login.admin_session_active(request.cookies.get(ADMIN_SESSION, ''), user_id):
+        raise HTTPException(401, 'Сессия администратора завершена. Войди заново.')
     return user_id
 
 
