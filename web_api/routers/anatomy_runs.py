@@ -181,4 +181,12 @@ async def ratings(kind: str, user_id: int = Depends(get_current_user_id), tb=Dep
         return row['best_correct']/row['best_total'] if row['best_total'] else 0, row['best_correct']
     ranked = sorted(result.items(), key=order, reverse=True)
     own_rank = next((i+1 for i, (uid, _) in enumerate(ranked) if uid == str(user_id)), None)
-    return {'own_rank': own_rank, 'entries': [{'rank': i+1, 'name': tb.donor_display_name(uid), **row} for i, (uid, row) in enumerate(ranked[:100])]}
+    score_fields = ('correct', 'total') if kind == 'part' else ('best_correct', 'best_total')
+    return {
+        'own_rank': own_rank,
+        'entries': [
+            {'rank': i + 1, 'name': tb.donor_display_name(uid),
+             **{field: row.get(field, 0) for field in (*score_fields, 'attempts')}}
+            for i, (uid, row) in enumerate(ranked[:100])
+        ],
+    }

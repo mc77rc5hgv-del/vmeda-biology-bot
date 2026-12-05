@@ -8,6 +8,8 @@ import os
 import httpx
 from starlette.responses import JSONResponse
 
+from .limits import is_internal_sync, request_body_limit
+
 HOP_HEADERS = {
     b'connection', b'keep-alive', b'proxy-authenticate', b'proxy-authorization',
     b'te', b'trailer', b'transfer-encoding', b'upgrade', b'host',
@@ -15,7 +17,7 @@ HOP_HEADERS = {
 
 
 class BotGateway:
-    def __init__(self, app, url: str, token: str, *, max_active=64, max_waiting=64, queue_timeout=2.0):
+    def __init__(self, app, url: str, token: str, *, max_active=64, max_waiting=64, queue_timeout=2.0, max_ai=8):
         if not url.startswith(('http://', 'https://')) or not token:
             raise RuntimeError('BOT_SYNC_URL and BOT_SYNC_TOKEN are required for the gateway')
         self.app, self.url, self.token = app, url.rstrip('/'), token
@@ -23,6 +25,7 @@ class BotGateway:
         self._active = 0
         self._waiting = 0
         self._slots = asyncio.Semaphore(max_active)
+        self._ai_slots = asyncio.Semaphore(min(max_ai, max_active))
         self._max_waiting = max_waiting
         self._queue_timeout = queue_timeout
         self.requests = self.rejected = self.failures = 0
@@ -57,19 +60,28 @@ class BotGateway:
         if scope['type'] != 'http' or not scope['path'].startswith('/api/v1/'):
             return await self.app(scope, receive, send)
         self.requests += 1
-        if not await self._admit():
-            self.rejected += 1
-            return await JSONResponse({'detail': 'Сервис занят. Подожди и повтори запрос.'}, status_code=503, headers={'Retry-After': '5', 'Cache-Control': 'no-store'})(scope, receive, send)
+        ai = scope['path'].rstrip('/') == '/api/v1/ai/solve'
+        if ai and self._ai_slots.locked():
+            return await JSONResponse({'detail': 'AI сейчас занят. Попробуй чуть позже.'}, status_code=429,
+                                      headers={'Retry-After': '5', 'Cache-Control': 'no-store'})(scope, receive, send)
+        if ai:
+            await self._ai_slots.acquire()
+        admitted = False
         upstream = None
         try:
+            admitted = await self._admit()
+            if not admitted:
+                self.rejected += 1
+                return await JSONResponse({'detail': 'Сервис занят. Подожди и повтори запрос.'}, status_code=503, headers={'Retry-After': '5', 'Cache-Control': 'no-store'})(scope, receive, send)
             chunks, size = [], 0
+            max_size = request_body_limit(scope['path'])
             while True:
                 message = await receive()
                 if message['type'] == 'http.disconnect':
                     return
                 chunk = message.get('body', b'')
                 size += len(chunk)
-                if size > 10 * 1024 * 1024:
+                if size > max_size:
                     return await JSONResponse({'detail': 'Запрос слишком большой'}, status_code=413)(scope, receive, send)
                 chunks.append(chunk)
                 if not message.get('more_body', False):
@@ -106,18 +118,24 @@ class BotGateway:
             finally:
                 # Cleanup errors and client cancellation must never consume a slot
                 # permanently. Do not replay requests, especially payment POSTs.
-                self._active -= 1
-                self._slots.release()
+                if admitted:
+                    self._active -= 1
+                    self._slots.release()
+                if ai:
+                    self._ai_slots.release()
 
 
 class OwnerGuard:
-    def __init__(self, app, token: str):
+    def __init__(self, app, token: str, *, internal_only=False):
         if not token:
             raise RuntimeError('BOT_SYNC_TOKEN is required for owner mode')
         self.app, self.token = app, token
+        self.internal_only = internal_only
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] == 'http' and scope['path'] not in ('/healthz', '/readyz', '/livez'):
+        if scope['type'] == 'http' and (
+            is_internal_sync(scope['path']) if self.internal_only else scope['path'] not in ('/healthz', '/readyz', '/livez')
+        ):
             supplied = next((v.decode('latin-1') for k, v in scope['headers'] if k.lower() == b'x-vmeda-sync-token'), '')
             if not hmac.compare_digest(supplied.encode(), self.token.encode()):
                 return await JSONResponse({'detail': 'Нет доступа к внутреннему API'}, status_code=403)(scope, receive, send)

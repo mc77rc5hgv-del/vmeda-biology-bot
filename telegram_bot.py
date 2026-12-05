@@ -1514,7 +1514,10 @@ def donor_display_name(uid_str: str) -> str:
     username = stats["user_username"].get(uid_str)
     if username:
         return f"@{username}"
-    return stats["user_names"].get(uid_str, f"Пользователь {uid_str}")
+    name = stats["user_names"].get(uid_str)
+    if not name or name in (uid_str, f"Пользователь {uid_str}"):
+        return "Участник"
+    return name
 
 def get_donors_leaderboard_text() -> str:
     star_ranked = sorted(stats.get("donor_stars", {}).items(), key=lambda kv: kv[1], reverse=True)[:10]

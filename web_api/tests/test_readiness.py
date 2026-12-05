@@ -1,4 +1,7 @@
+import asyncio
 from unittest.mock import AsyncMock
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -20,7 +23,7 @@ def test_gateway_requires_both_existing_learning_and_owner(monkeypatch):
     monkeypatch.setattr(readiness, 'storage_ready', lambda: True)
     result = TestClient(app).get('/readyz')
     assert result.status_code == 503
-    assert result.json()['checks'] == {'learning': True, 'owner': False}
+    assert result.json() == {'status': 'unavailable'}
 
 
 def test_readiness_never_creates_missing_database(monkeypatch, tmp_path):
@@ -38,7 +41,7 @@ def test_owner_requires_running_billing_when_sbp_enabled(monkeypatch):
     monkeypatch.setattr(tb, '_billing_runtime', None, raising=False)
     monkeypatch.setattr(readiness, 'remote_ready', AsyncMock(return_value=True))
     result = TestClient(app).get('/readyz')
-    assert result.status_code == 503 and result.json()['checks']['billing'] is False
+    assert result.status_code == 503 and result.json() == {'status': 'unavailable'}
 
 
 def test_owner_admission_does_not_require_gateway_routing_during_rollout(monkeypatch):
@@ -54,3 +57,26 @@ def test_owner_admission_does_not_require_gateway_routing_during_rollout(monkeyp
     assert result.status_code == 200
     remote.assert_not_awaited()
     assert client.get('/readyz').status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_readiness_shares_work_even_when_first_caller_cancels():
+    probe = readiness.ReadinessProbe()
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def perform_check():
+        started.set()
+        await release.wait()
+        return {'storage': True}
+
+    check = AsyncMock(side_effect=perform_check)
+    first = asyncio.create_task(probe.get(check))
+    await started.wait()
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    others = asyncio.gather(*(probe.get(check) for _ in range(10)))
+    release.set()
+    assert all(result == {'storage': True} for result in await others)
+    assert await probe.get(check) == {'storage': True}
+    check.assert_awaited_once()

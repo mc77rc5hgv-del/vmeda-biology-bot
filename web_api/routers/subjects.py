@@ -1,5 +1,6 @@
 import os
 import random
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode
 
@@ -285,10 +286,24 @@ def get_histology_exam_specimen_image(
 
 
 def _histology_image_response(image: str) -> FileResponse:
-    path = os.path.join(REPO_ROOT, "images", "histology", image)
-    if not os.path.isfile(path):
-        raise HTTPException(status_code=404, detail="Файл изображения не найден")
-    return FileResponse(path)
+    return _media_file(image, Path(REPO_ROOT) / "images" / "histology", media_dirs=("",))
+
+
+def _media_file(relative_path, base, *, media_dirs):
+    # Catalog entries are data, not permission to serve arbitrary files on the host.
+    try:
+        base = Path(base).resolve(strict=True)
+        source = (base / relative_path).resolve(strict=True)
+        accepted = [base / directory for directory in media_dirs]
+        if not any(source.is_relative_to(directory) for directory in accepted):
+            raise ValueError("outside media directories")
+        if source.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf", ".avif"}:
+            raise ValueError("unsupported media type")
+        if not source.is_file():
+            raise ValueError("not a file")
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Медиафайл не найден") from exc
+    return FileResponse(source, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/histology/exam/specimens/{specimen_id}/guess-image")
@@ -892,13 +907,7 @@ def get_material_media(
     if media_index < 0 or media_index >= len(media_list):
         raise HTTPException(status_code=404, detail="медиафайл с таким индексом не найден")
 
-    relative_path = media_list[media_index]["path"]
-    absolute_path = os.path.normpath(os.path.join(REPO_ROOT, relative_path))
-    if not absolute_path.startswith(REPO_ROOT + os.sep):
-        raise HTTPException(status_code=400, detail="некорректный путь к медиафайлу")
-    if not os.path.isfile(absolute_path):
-        raise HTTPException(status_code=404, detail="файл отсутствует на диске")
-    return FileResponse(absolute_path)
+    return _media_file(media_list[media_index]["path"], REPO_ROOT, media_dirs=("images", "generated_assets"))
 
 
 SEARCH_RESULT_LIMIT = 30

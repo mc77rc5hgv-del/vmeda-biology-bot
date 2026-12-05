@@ -96,6 +96,10 @@ try:
     assert client.get(f'http://[::1]:{gateway_port}/livez').status_code == 200
     assert client.get(gateway_url+'/healthz').status_code == 503
     owner = launch('sync_tests.service_fixture', owner_port, owner_env); ready(owner_url, owner)
+    for _ in range(20):
+        if client.get(gateway_url+'/healthz').status_code == 200:
+            break
+        time.sleep(.1)
     assert client.get(gateway_url+'/healthz').status_code == 200
     assert client.get(gateway_url+'/openapi.json').status_code == 404
     assert client.get(gateway_url+'/docs').status_code == 404

@@ -4,6 +4,7 @@ import hmac
 import os
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 
 import httpx
@@ -13,13 +14,49 @@ from fastapi.responses import JSONResponse
 router = APIRouter(tags=['health'])
 
 
+class ReadinessProbe:
+    """Share a short-lived dependency check across callers in the service loop."""
+    def __init__(self):
+        self.loop = None
+        self.pending = None
+        self.last = None
+        self.until = 0.0
+
+    async def get(self, check):
+        loop = asyncio.get_running_loop()
+        if self.loop is not loop:
+            self.loop, self.pending, self.last, self.until = loop, None, None, 0.0
+        if loop.time() < self.until:
+            return self.last
+        if self.pending is None:
+            self.pending = loop.create_task(self._run(check))
+        return await asyncio.shield(self.pending)
+
+    async def _run(self, check):
+        try:
+            try:
+                self.last = await asyncio.wait_for(check(), timeout=6.0)
+            except Exception:
+                self.last = {'dependencies': False}
+            ttl = 2.0 if all(self.last.values()) else 0.25
+            self.until = asyncio.get_running_loop().time() + ttl
+            return self.last
+        finally:
+            self.pending = None
+
+
+_public_probe = ReadinessProbe()
+_owner_probe = ReadinessProbe()
+_storage_probe = ReadinessProbe()
+
+
 def storage_ready():
     path = Path(os.environ.get('MINIAPP_LEARNING_DB') or str(Path(os.environ.get('STATS_DIR', '.')) / 'miniapp_learning.sqlite3')).resolve()
     if not path.is_file():
         return False
     try:
-        with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=2) as db:
-            return db.execute('PRAGMA quick_check').fetchone()[0] == 'ok' and bool(db.execute(
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+            return bool(db.execute(
                 'SELECT 1 FROM sqlite_master WHERE type="table" AND name="learning_materials"').fetchone())
     except (sqlite3.Error, OSError):
         return False
@@ -57,7 +94,8 @@ async def checks(*, include_learning=True):
             if billing:
                 try:
                     with service.ledger.connect() as db:
-                        billing = db.execute('PRAGMA quick_check').fetchone()[0] == 'ok'
+                        billing = bool(db.execute(
+                            'SELECT 1 FROM sqlite_master WHERE type="table" AND name="orders"').fetchone())
                 except (sqlite3.Error, OSError):
                     billing = False
         return {'owner': owner, 'learning': learning, 'billing': billing}
@@ -73,7 +111,7 @@ async def owner_ready(x_vmeda_sync_token: str = Header(default='')):
         raise HTTPException(404, detail='Не найдено')
     # Gateway already checks its local database. Owner admission MUST NOT
     # require that gateway to be routed before its healthcheck has passed.
-    result = await checks(include_learning=False)
+    result = await _owner_probe.get(lambda: checks(include_learning=False))
     good = all(result.values())
     return JSONResponse({'status': 'ready' if good else 'unavailable'}, status_code=200 if good else 503)
 
@@ -85,19 +123,19 @@ async def storage(x_vmeda_sync_token: str = Header(default='')):
         raise HTTPException(403, detail='Нет доступа')
     if os.environ.get('BOT_SYNC_MODE') != 'gateway':
         raise HTTPException(404, detail='Не найдено')
-    good = await asyncio.to_thread(storage_ready)
+    async def storage_check():
+        return {'storage': await asyncio.to_thread(storage_ready)}
+
+    good = all((await _storage_probe.get(storage_check)).values())
     return JSONResponse({'status': 'ready' if good else 'unavailable'}, status_code=200 if good else 503)
 
 
 @router.get('/healthz')
 @router.get('/readyz')
 async def readiness():
-    try:
-        result = await checks()
-    except Exception:
-        result = {'dependencies': False}
+    result = await _public_probe.get(checks)
     ready = all(result.values())
-    return JSONResponse({'status': 'ready' if ready else 'unavailable', 'checks': result},
+    return JSONResponse({'status': 'ready' if ready else 'unavailable'},
                         status_code=200 if ready else 503, headers={'Cache-Control': 'no-store'})
 
 

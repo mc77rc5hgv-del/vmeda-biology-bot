@@ -31,6 +31,18 @@ class WindowLimiter:
 user_limiter = WindowLimiter()
 
 
+def is_internal_sync(path):
+    return path == '/internal/sync' or path.startswith('/internal/sync/')
+
+
+def request_body_limit(path):
+    if path.rstrip('/') == '/api/v1/ai/solve':
+        return 10 * 1024 * 1024
+    if path.startswith('/api/v1/subscriptions/codeepay/webhook'):
+        return 16 * 1024
+    return 256 * 1024
+
+
 class SecurityHeaders:
     def __init__(self, app, *, public_https):
         self.app, self.public_https = app, public_https
@@ -54,24 +66,36 @@ class SecurityHeaders:
 
 
 class RequestLimits:
-    def __init__(self, app):
+    def __init__(self, app, *, gateway=False):
         self.app = app
+        self.gateway = gateway
         self.auth = WindowLimiter()
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or not scope['path'].startswith('/api/v1/'):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        path = scope['path']
+        if not (path.startswith('/api/v1/') or is_internal_sync(path)):
             return await self.app(scope, receive, send)
         # Caller-controlled forwarded headers are deliberately not used.
-        if scope['path'] == '/api/v1/auth/telegram':
+        if path.rstrip('/') == '/api/v1/auth/telegram':
             peer = str((scope.get('client') or ('unknown',))[0])
             if not self.auth.allow(peer, 3000 if os.environ.get('BOT_SYNC_MODE') == 'owner' else 120):
                 return await JSONResponse({'detail': 'Слишком много попыток входа. Подожди минуту.'}, status_code=429, headers={'Retry-After': '60'})(scope, receive, send)
         size = 0
+        max_size = request_body_limit(path)
+        length = next((value for name, value in scope['headers'] if name == b'content-length'), b'')
+        if length.isdigit() and (len(length) > 12 or int(length) > max_size):
+            return await JSONResponse({'detail': 'Запрос слишком большой'}, status_code=413)(scope, receive, send)
+        # The gateway middleware caps and rejects its own streamed bodies before proxying.
+        if self.gateway and path.startswith('/api/v1/'):
+            return await self.app(scope, receive, send)
+
         async def limited_receive():
             nonlocal size
             message = await receive()
             size += len(message.get('body', b''))
-            if size > 10 * 1024 * 1024:
+            if size > max_size:
                 from starlette.exceptions import HTTPException
                 raise HTTPException(413, 'Запрос слишком большой')
             return message
