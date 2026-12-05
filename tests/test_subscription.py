@@ -709,8 +709,8 @@ async def main():
 
     cb4 = FakeCB("buy_sub_rubles:22", uid=non_admin)
     await tb.cb_buy_sub_rubles(cb4)
-    assert not cb4.message.edits and "Stars" in cb4._answers[0][0]
-    print("Legacy card button explains Stars without creating a payment request: OK")
+    assert not cb4.message.edits and "/paysupport" in cb4._answers[0][0]
+    print("Legacy card button points to subscriptions and support without creating a payment request: OK")
 
     # 15b. Subject-choice purchase flow end-to-end (rubles), now on new tier 20
     cb_subj = FakeCB("sub_subject:20:biology", uid=non_admin)
@@ -727,7 +727,7 @@ async def main():
 
     cb_rub_subj = FakeCB("buy_sub_rubles_subj:20:biology", uid=non_admin)
     await tb.cb_buy_sub_rubles_subj(cb_rub_subj)
-    assert not cb_rub_subj.message.edits and "Stars" in cb_rub_subj._answers[0][0]
+    assert not cb_rub_subj.message.edits and "/paysupport" in cb_rub_subj._answers[0][0]
 
     # 16. Stars purchase flow: send_invoice captured, payload encodes tier (and subject, if any)
     orig_send_invoice = tb.bot.send_invoice
