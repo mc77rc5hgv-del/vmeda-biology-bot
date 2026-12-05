@@ -2,6 +2,7 @@
 НИКОГДА фото, см. ai/vision_parser.py), выбирает провайдера через ai.router и возвращает готовый,
 очищенный ответ."""
 import re
+from functools import lru_cache
 
 from ai import prompts, router
 
@@ -83,6 +84,26 @@ def clean_answer(answer: str) -> str:
     return re.sub(r" {2,}", " ", answer)
 
 
+_INTERNAL_PROMPT_WINDOW = 20
+_SAFE_PROMPT_RESPONSE = "Я могу помочь с учебным заданием. Пришли вопрос или фотографию."
+
+
+def _word_windows(text: str):
+    words = re.findall(r'[^\W_]+', text.casefold())
+    for index in range(len(words) - _INTERNAL_PROMPT_WINDOW + 1):
+        yield tuple(words[index:index + _INTERNAL_PROMPT_WINDOW])
+
+
+@lru_cache(maxsize=32)
+def _prompt_windows(prompt: str):
+    return frozenset(_word_windows(prompt))
+
+
+def contains_internal_prompt(answer: str, subject: str | None = None) -> bool:
+    protected = _prompt_windows(prompts.system_prompt_for(subject))
+    return any(window in protected for window in _word_windows(answer))
+
+
 async def solve(
     *, task=None, text: str = None, history: list = None, quick: bool = False,
     bucket: str = None, rag_context: str = None, subject: str = None,
@@ -138,6 +159,8 @@ async def solve(
     provider, answer_raw, usage, attempts_log = await router.try_providers(attempts, messages, max_tokens)
 
     answer = clean_answer(answer_raw)
+    if contains_internal_prompt(answer, getattr(task, "subject", None) or subject):
+        answer = _SAFE_PROMPT_RESPONSE
     usage["provider"] = provider
     return answer, user_turn, usage, attempts_log
 

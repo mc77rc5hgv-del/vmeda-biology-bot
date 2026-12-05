@@ -98,7 +98,7 @@ async def ai_solve(
                 # Предметный режим обязан пройти через соответствующую базу знаний. Глобальный
                 # precache не хранит subject_id и может вернуть ответ от другого предмета на
                 # одинаково сформулированный вопрос, поэтому используем его только без режима.
-                precache = None if payload.subject_id else tb.get_raw_text_precache_answer(text)
+                precache = None if payload.subject_id else tb.get_raw_text_precache_answer(text, user_id)
                 if precache is not None:
                     cached_answer, _text_part = precache
                     clean_answer, low_confidence, note = cached_answer, False, None

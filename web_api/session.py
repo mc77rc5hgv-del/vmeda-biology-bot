@@ -15,6 +15,8 @@ import math
 import re
 import time
 
+from .config import credentials_revoked
+
 SESSION_TTL_SECONDS = 6 * 60 * 60  # 6 часов -- короче, чем максимальная жизнь initData, но
                                      # достаточно, чтобы не заставлять переавторизовываться на
                                      # каждое открытие экрана
@@ -86,4 +88,6 @@ def verify_session_token(token: str, secret: str, *, now: float | None = None) -
     user_id = payload.get("uid")
     if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
         raise SessionTokenError("в токене нет uid")
+    if credentials_revoked(user_id, issued_at):
+        raise SessionTokenError("Сессия отозвана. Войди заново.")
     return user_id

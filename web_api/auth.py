@@ -19,8 +19,9 @@ import re
 import time
 from urllib.parse import parse_qsl
 
-MAX_INIT_DATA_AGE_SECONDS = 24 * 60 * 60  # initData Telegram сам переиздаёт при каждом открытии
-                                            # Mini App — сутки с запасом достаточно, но не бесконечно
+from .config import credentials_revoked
+
+MAX_INIT_DATA_AGE_SECONDS = 15 * 60
 MAX_INIT_DATA_LENGTH = 16_384
 MAX_FUTURE_CLOCK_SKEW_SECONDS = 30
 
@@ -72,7 +73,7 @@ def verify_telegram_init_data(
         raise InitDataError("подпись initData не совпадает — данные подделаны или BOT_TOKEN неверный")
 
     auth_date_raw = fields.get("auth_date")
-    if not auth_date_raw or not auth_date_raw.isdigit():
+    if not auth_date_raw or not re.fullmatch(r'[0-9]{1,12}', auth_date_raw):
         raise InitDataError("в initData нет валидного auth_date")
     auth_date = int(auth_date_raw)
     current_time = now if now is not None else time.time()
@@ -94,6 +95,8 @@ def verify_telegram_init_data(
     user_id = user.get("id")
     if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
         raise InitDataError("в user нет валидного положительного id")
+    if credentials_revoked(user_id, auth_date):
+        raise InitDataError("Открой мини-приложение заново для повторного входа")
 
     fields["user"] = user
     fields["auth_date"] = auth_date

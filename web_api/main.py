@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config, learning_rpc
-from .limits import RequestLimits
+from .limits import RequestLimits, SecurityHeaders
 from .routers import diagnostics, readiness
 from .sync_transport import BotGateway, OwnerGuard, mode
 
@@ -32,8 +32,13 @@ async def lifespan(_app):
             await asyncio.gather(backup_task, return_exceptions=True)
 
 
-app = FastAPI(title="VMEDA web_api", version="0.2.0", lifespan=lifespan)
 sync_mode = mode()
+show_docs = sync_mode == 'legacy'
+app = FastAPI(
+    title="VMEDA web_api", version="0.2.0", lifespan=lifespan,
+    docs_url='/docs' if show_docs else None, redoc_url='/redoc' if show_docs else None,
+    openapi_url='/openapi.json' if show_docs else None,
+)
 if sync_mode != 'gateway':
     # The gateway forwards all public API calls. Only the owner and legacy modes
     # execute these handlers and need their Telegram and course dependencies.
@@ -68,6 +73,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["X-VMEDA-Subscription-Required", config.BLOCKED_HEADER],
 )
+app.add_middleware(SecurityHeaders, public_https=sync_mode == 'gateway')
 
 
 @app.get("/livez")

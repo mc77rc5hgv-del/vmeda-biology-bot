@@ -31,6 +31,28 @@ class WindowLimiter:
 user_limiter = WindowLimiter()
 
 
+class SecurityHeaders:
+    def __init__(self, app, *, public_https):
+        self.app, self.public_https = app, public_https
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message['type'] == 'http.response.start':
+                headers = list(message.get('headers', []))
+                present = {key.lower() for key, _ in headers}
+                if b'x-content-type-options' not in present:
+                    headers.append((b'x-content-type-options', b'nosniff'))
+                if self.public_https and b'strict-transport-security' not in present:
+                    headers.append((b'strict-transport-security', b'max-age=31536000'))
+                message = {**message, 'headers': headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 class RequestLimits:
     def __init__(self, app):
         self.app = app

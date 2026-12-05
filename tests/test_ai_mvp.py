@@ -198,7 +198,7 @@ async def main():
 
     rag_search_calls = []
     FAKE_RAG_SNIPPETS = []
-    async def fake_search_for_task(task, limit=3):
+    async def fake_search_for_task(task, limit=3, **_policy):
         rag_search_calls.append(task)
         return list(FAKE_RAG_SNIPPETS), {"input_tokens": 0, "output_tokens": 0}
 
@@ -2341,7 +2341,7 @@ async def main():
     tb.stats["ai_usage"].pop(str(uid), None)
     tb.stats["ai_cost_totals"] = {"requests": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
     rag_calls_64 = []
-    async def fake_search_for_task_64(task, limit=3):
+    async def fake_search_for_task_64(task, limit=3, **_policy):
         rag_calls_64.append(task)
         return [], {"input_tokens": 42, "output_tokens": 0}
     tb.ai_rag.search_for_task = fake_search_for_task_64
@@ -2381,9 +2381,9 @@ async def main():
     tb.stats["ai_usage"].pop(str(uid), None)
     tb.stats["ai_cost_totals"] = {"requests": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
     rag_calls_65 = []
-    async def fake_search_for_task_65(task, limit=3):
+    async def fake_search_for_task_65(task, limit=3, **_policy):
         rag_calls_65.append(task)
-        return [{"subject": "биология", "title": "T", "text": "материал"}], {"input_tokens": 7, "output_tokens": 0}
+        return [{"subject": "нормальная физиология", "title": "T", "text": "материал"}], {"input_tokens": 7, "output_tokens": 0}
     tb.ai_rag.search_for_task = fake_search_for_task_65
 
     task65 = TaskRepresentation(

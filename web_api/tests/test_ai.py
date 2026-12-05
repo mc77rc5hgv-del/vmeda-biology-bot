@@ -104,7 +104,7 @@ class FakeBot:
     def _get_ai_user_lock(self, _user_id):
         return self._lock
 
-    def get_raw_text_precache_answer(self, _text):
+    def get_raw_text_precache_answer(self, _text, _user_id):
         return self.precache
 
     def record_ai_cost(self, usage):
