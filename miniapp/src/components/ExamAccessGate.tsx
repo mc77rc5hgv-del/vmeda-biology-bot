@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Clock3, LockKeyhole } from "lucide-react";
 import { enterSubject, fetchAccessStatus, hasContentSession } from "../lib/api";
-import { fetchStudyPreview, type StudySample } from "../lib/apiClient";
+import { fetchStudyPreview, type StudySample } from "../lib/api/account";
 import { subscriptionPath } from "../lib/subscriptions";
 import { Icon } from "./Icon";
 import { Skeleton } from "./Skeleton";

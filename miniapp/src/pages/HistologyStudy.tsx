@@ -14,7 +14,7 @@ import {
   startHistologyTest,
   type HistologyTestAnswer,
   type HistologyTestQuestion,
-} from "../lib/apiClient";
+} from "../lib/api/histology";
 import { useTelegramBackButton } from "../lib/telegram";
 import styles from "./HistologyExam.module.css";
 

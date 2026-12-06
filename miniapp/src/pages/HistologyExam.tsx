@@ -12,7 +12,7 @@ import {
   fetchHistologyStats,
   gradeHistologyAnswer,
   revealHistologyAnswer,
-} from "../lib/apiClient";
+} from "../lib/api/histology";
 import { filterHistologyGroups, type HistologyCatalogLocation } from "../lib/histologyCatalog";
 import { hapticSelection, useTelegramBackButton } from "../lib/telegram";
 import type { HistologyPracticalQuestion } from "../lib/types";
