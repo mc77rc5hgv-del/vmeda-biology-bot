@@ -55,31 +55,20 @@ Run a single file the same way you'd run any script:
 ```
 python3 tests/test_foo.py
 ```
-This is the only regression safety net — run the full suite after any change to `telegram_bot.py`.
+After changing `telegram_bot.py`, run the bot, API and synchronization checks in [the project map](docs/architecture.md).
 
 ### Deploy
 
-The dev branch is `claude/vmed-exam-prep-bot-q88a5i`; Railway auto-deploys from `main`. Standard flow after tests
-pass:
-```
-rm -f stats.json stats.json.tmp   # never commit real runtime stats
-git add <files> && git commit -m "..."
-git push -u origin claude/vmed-exam-prep-bot-q88a5i
-git fetch origin main claude/vmed-exam-prep-bot-q88a5i
-git checkout main
-git merge --ff-only origin/main
-git merge --ff-only claude/vmed-exam-prep-bot-q88a5i
-git push origin main
-git checkout claude/vmed-exam-prep-bot-q88a5i
-```
+Open a pull request from a topic branch and review the test results. Railway deploys the bot and the
+API from `main`, and the frontend from `feature/vmeda-mini-app`. Operational steps are in
+[DEPLOY_SYNC_RU.md](DEPLOY_SYNC_RU.md). Keep production state files on their existing volumes.
 
 ## Architecture
 
-`telegram_bot.py` is organized into banner-commented sections (`grep -n "^# ===="`  to jump between them) — roughly,
-in file order: data loading, stats persistence, referral system, paid subscriptions, referral battle, donations,
-hidden tickets, keyword search, keyboards, Biology flashcard mode, Physics, Chemistry, deep links, message
-handlers, admin panel, main menu, subscription UI/payment, Chemistry theory/tasks/labs, Biology tickets/questions,
-Physics tasks, Anatomy, Histology. There is no router/blueprint split — everything registers on one global `dp`.
+`telegram_bot.py` wires the dispatcher and still contains shared state and legacy flows.
+Subject routers and Telegram handlers live in `handlers/`. The order of registration on `dp` matters
+for overlapping filters. Shared subscription rules live in `services/payments/subscriptions.py`,
+with Telegram Stars and CodeePay handled by separate modules in that directory.
 
 ### Main menu: course grouping
 
