@@ -13,8 +13,9 @@ from services.payments.runtime import available, runtime
 from .. import config
 from ..deps import get_fresh_bot_module
 from ..limits import user_limiter
+from ..schemas import InvoiceRequest
 from ..session import SESSION_TTL_SECONDS, SessionTokenError, create_session_token, verify_session_token
-from .subscriptions import InvoiceRequest, _catalog
+from ..subscription_catalog import subscription_catalog
 
 PREFIX = '/api/v1/web-store'
 SESSION = '__Host-vmeda-store-session'
@@ -123,7 +124,7 @@ async def logout(request: Request, response: Response):
 
 @router.get('/catalog')
 async def catalog(user_id: int = Depends(store_user), tb=Depends(get_fresh_bot_module)):
-    result = _catalog(tb, user_id)
+    result = subscription_catalog(tb, user_id)
     return {'account_id': user_id, 'available': available(tb), 'current': result['current'],
             'plans': [plan for plan in result['plans'] if plan['price_rub'] > 0]}
 

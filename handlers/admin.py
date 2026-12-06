@@ -1428,9 +1428,9 @@ async def cb_admin_export_stats(callback: CallbackQuery):
         await callback.answer()
         return
     await callback.answer()
-    from web_api.subscriptions import _persist
+    from services.payments.persistence import persist_payment_state
     try:
-        await _persist(tb)
+        await persist_payment_state(tb)
     except Exception:
         await callback.message.answer("Не удалось подтвердить запись статистики. Попробуй выгрузку позже; данные не сброшены.")
         return

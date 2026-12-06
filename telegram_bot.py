@@ -3821,9 +3821,10 @@ async def grant_subscription_and_notify_buyer(
     статистики платежей: "stars"/"rubles" — реальная подтверждённая оплата, "rubles_manual" —
     ручная выдача админом (например, бесплатно другу) и в выручку не считается."""
     if method in ("rubles", "stars"):
-        from web_api.subscriptions import _persist, grant_preserving_history
+        from services.payments.persistence import persist_payment_state
+        from services.payments.subscriptions import grant_preserving_history
         grant_preserving_history(sys.modules[__name__], target_id, tier_id, subject, method, price, get_subscription(target_id))
-        await _persist(sys.modules[__name__])
+        await persist_payment_state(sys.modules[__name__])
     else:
         grant_subscription(target_id, tier_id, method, price, subject)
     cfg = SUBSCRIPTION_TIERS[tier_id]
@@ -4159,7 +4160,7 @@ def get_sub_rubles_keyboard(tier_id: int, subject: str | None = None, price: int
 async def send_subscription_stars_invoice(
     chat_id: int, tier_id: int, subject: str | None = None, discount: bool = False
 ) -> None:
-    from web_api.subscriptions import BOT_PREFIX, invoice_fields
+    from services.payments.stars import BOT_PREFIX, invoice_fields
 
     amount = discount_price(SUBSCRIPTION_TIERS[tier_id]["price_stars"]) if discount else None
     _, fields = invoice_fields(sys.modules[__name__], chat_id, tier_id, subject, prefix=BOT_PREFIX, amount=amount)
@@ -4258,7 +4259,7 @@ def get_tier_retired_keyboard():
 
 
 def _bot_subscription_purchase_reason(user_id, tier_id, subject=None, *, settling=False):
-    from web_api.subscriptions import purchase_reason, validate_tier
+    from services.payments.subscriptions import purchase_reason, validate_tier
 
     tb = sys.modules[__name__]
     try:
@@ -4351,104 +4352,24 @@ async def cb_buy_sub_stars_subj(callback: CallbackQuery):
     await callback.answer()
     await _send_checkout_invoice(callback, tier_id, subject)
 
-@dp.callback_query(F.data.startswith("buy_sub_sbp:"))
-async def cb_buy_sub_sbp(callback: CallbackQuery):
-    from services.payments.contracts import PaymentMismatch, ProviderNotReady
-    from services.payments.runtime import runtime
+# Register here to preserve the order of the existing dispatcher handlers.
+from handlers.subscription_sbp import cb_buy_sub_sbp, cb_check_sbp, cb_sbp_history  # noqa: E402
 
-    if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
-        await callback.answer("Открой оплату в личном чате с ботом.", show_alert=True)
-        return
-    parts = callback.data.split(":")
-    if len(parts) not in (2, 3) or not parts[1].isdigit():
-        await callback.answer("Тариф не найден", show_alert=True)
-        return
-    tier_id = int(parts[1])
-    subject = parts[2] if len(parts) == 3 else None
-    service = runtime(sys.modules[__name__])
-    if not service:
-        await callback.answer("СБП временно недоступна", show_alert=True)
-        return
-    await callback.answer()
-    try:
-        row = await service.checkout(callback.from_user.id, tier_id, subject, f"bot_{callback.id}", "bot")
-    except PaymentMismatch:
-        await callback.message.answer("Счёт требует проверки. Проверь историю СБП перед повтором.")
-        return
-    except (ProviderNotReady, ValueError) as exc:
-        await callback.message.answer(str(exc))
-        return
-    url = service.checkout_url(row)
-    builder = InlineKeyboardBuilder()
-    if url and row["state"] == "pending":
-        builder.button(text="Перейти к оплате СБП", url=url)
-    builder.button(text="Проверить оплату", callback_data=f"check_sbp:{row['id']}")
-    builder.adjust(1)
-    await callback.message.answer(f"Счёт СБП на {row['amount_minor'] / 100:g} ₽. Подписка активируется после подтверждения.",
-                                  reply_markup=builder.as_markup())
-
-
-@dp.callback_query(F.data == "sbp_history")
-async def cb_sbp_history(callback: CallbackQuery):
-    from services.payments.runtime import runtime
-    if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
-        await callback.answer("История платежей доступна в личном чате с ботом.", show_alert=True)
-        return
-    service = runtime(sys.modules[__name__])
-    await callback.answer()
-    rows = [row for row in service.ledger.history(callback.from_user.id) if row.get('kind') != 'manual'][:8] if service else []
-    if not rows:
-        await callback.message.answer("Платежей СБП пока нет.")
-        return
-    lines = ["🏦 Мои платежи СБП"]
-    builder = InlineKeyboardBuilder()
-    for row in rows:
-        label = 'оплачено, подписка активирована' if row['state'] == 'applied' else 'оплачено, проверка поддержки' if row['state'] == 'review' else 'оплачено, решение согласовано' if row['state'] == 'resolved_keep' else 'счёт не создан, можно повторить' if row['state'] == 'creation_rejected' else 'создание сверено поддержкой' if row['state'] == 'creation_closed' else 'не оплачен или отменён' if row['state'] in ('failed', 'cancelled') else 'счёт требует проверки' if row['state'] == 'creation_unknown' else 'ожидает оплаты'
-        product = 'бейджики' if row.get('kind') == 'badge' else f"тариф {row['tier_id']}"
-        if row.get('kind') == 'badge' and row['state'] == 'applied':
-            label = 'оплачено, заказ подтверждён'
-        lines.append(f"\n{row['amount_minor']/100:g}₽ · {product} · {label}\n{row['id']}")
-        checkout_url = service.checkout_url(row)
-        if row['state'] == 'pending':
-            if checkout_url:
-                builder.button(text=f"СБП {row['amount_minor']/100:g}₽ · продолжить", url=checkout_url)
-            builder.button(text="Проверить " + row['id'][-6:], callback_data='check_sbp:' + row['id'])
-    builder.button(text="🔙 Подписки", callback_data="subscription_menu")
-    builder.adjust(1)
-    await callback.message.answer('\n'.join(lines), reply_markup=builder.as_markup())
-
-
-@dp.callback_query(F.data.startswith("check_sbp:"))
-async def cb_check_sbp(callback: CallbackQuery):
-    from services.payments.runtime import runtime
-    if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
-        await callback.answer("Проверь платёж в личном чате с ботом.", show_alert=True)
-        return
-    service = runtime(sys.modules[__name__])
-    row = service.ledger.get(callback.data.split(":", 1)[1]) if service else None
-    if not row or row['user_id'] != callback.from_user.id or row.get('kind') == 'manual':
-        await callback.answer("Платёж не найден", show_alert=True)
-        return
-    await callback.answer()
-    try:
-        row = await service.check(row)
-        success = "✅ Оплата бейджиков подтверждена." if row.get('kind') == 'badge' else "✅ Подписка активирована в боте и miniapp."
-        text = success if row['state'] == 'applied' else "Оплата получена; решение по доступу через @vmeda_helper." if row['state'] in ('review', 'resolved_keep') else "Оплата ещё не подтверждена. Продолжаем проверять автоматически."
-    except Exception:
-        text = "Провайдер пока недоступен. Проверка продолжится автоматически; повторно оплачивать этот счёт не нужно."
-    await callback.message.answer(text)
+dp.callback_query.register(cb_buy_sub_sbp, F.data.startswith("buy_sub_sbp:"))
+dp.callback_query.register(cb_sbp_history, F.data == "sbp_history")
+dp.callback_query.register(cb_check_sbp, F.data.startswith("check_sbp:"))
 
 
 @dp.callback_query(F.data.startswith("buy_sub_rubles:"))
 async def cb_buy_sub_rubles(callback: CallbackQuery):
-    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+    from services.payments.stars import LEGACY_PAYMENT_NOTICE
 
     await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
 
 
 @dp.callback_query(F.data.startswith("buy_sub_rubles_subj:"))
 async def cb_buy_sub_rubles_subj(callback: CallbackQuery):
-    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+    from services.payments.stars import LEGACY_PAYMENT_NOTICE
 
     await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
 
@@ -4488,7 +4409,7 @@ async def cb_buy_sub_stars_discount(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("buy_sub_rubles_discount:"))
 async def cb_buy_sub_rubles_discount(callback: CallbackQuery):
-    from web_api.subscriptions import LEGACY_PAYMENT_NOTICE
+    from services.payments.stars import LEGACY_PAYMENT_NOTICE
 
     await callback.answer(LEGACY_PAYMENT_NOTICE, show_alert=True)
 
@@ -4560,7 +4481,7 @@ async def cb_admin_reject_sub(callback: CallbackQuery):
 
 @dp.pre_checkout_query()
 async def handle_pre_checkout(pre_checkout_query) -> None:
-    from web_api.subscriptions import BOT_PREFIX, LEGACY_PREFIX, PREFIX, pre_checkout
+    from services.payments.stars import BOT_PREFIX, LEGACY_PREFIX, PREFIX, pre_checkout
 
     if (pre_checkout_query.invoice_payload or "").startswith((PREFIX, BOT_PREFIX, LEGACY_PREFIX)):
         await pre_checkout(sys.modules[__name__], pre_checkout_query)
@@ -4570,7 +4491,7 @@ async def handle_pre_checkout(pre_checkout_query) -> None:
 
 @dp.message(Command("paysupport"))
 async def cmd_paysupport(message: Message):
-    from web_api.subscriptions import SUPPORT_URL
+    from services.payments.stars import SUPPORT_URL
 
     builder = InlineKeyboardBuilder()
     builder.button(text="Написать в поддержку VMEDA", url=SUPPORT_URL)
@@ -4585,7 +4506,7 @@ async def cmd_paysupport(message: Message):
 @dp.message(F.successful_payment)
 async def handle_successful_payment(message: Message):
     payment = message.successful_payment
-    from web_api.subscriptions import BOT_PREFIX, LEGACY_PREFIX, PREFIX, successful_payment
+    from services.payments.stars import BOT_PREFIX, LEGACY_PREFIX, PREFIX, successful_payment
     if (payment.invoice_payload or "").startswith((PREFIX, BOT_PREFIX, LEGACY_PREFIX)):
         await successful_payment(sys.modules[__name__], message)
         return

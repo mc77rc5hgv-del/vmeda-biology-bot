@@ -165,16 +165,16 @@ async def test_notification_timeout_never_duplicates_paid_order(service):
 
 @pytest.mark.asyncio
 async def test_durable_write_failure_and_restart_outbox(service,monkeypatch):
-    import web_api.subscriptions as sub
+    from services.payments import persistence
     from services.payments.badges import flush_notifications
     order = badge(service)
     row = await service.checkout_badge(777123, order['id'])
-    persist = sub._persist
-    monkeypatch.setattr(sub, '_persist', AsyncMock(side_effect=OSError('synthetic write failure')))
+    persist = persistence.persist_payment_state
+    monkeypatch.setattr(persistence, 'persist_payment_state', AsyncMock(side_effect=OSError('synthetic write failure')))
     with pytest.raises(OSError):
         await service.settle(row, paid(row))
     assert not service.tb.bot.send_message.called
-    monkeypatch.setattr(sub, '_persist', persist)
+    monkeypatch.setattr(persistence, 'persist_payment_state', persist)
     restarted = BillingRuntime(service.tb,BillingLedger(service.ledger.path),service.provider)
     await restarted.settle(restarted.ledger.get(row['id']), paid(row))
     assert restarted.ledger.get(row['id'])['state'] == 'applied'

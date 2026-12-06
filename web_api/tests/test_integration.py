@@ -143,7 +143,7 @@ def test_subscription_storefront_and_invoice_are_server_authoritative():
     from unittest.mock import AsyncMock, patch
     from web_api.deps import get_current_user_id, get_fresh_bot_module
     from web_api import bot_state
-    from web_api.subscriptions import parse_payload
+    from services.payments.stars import parse_payload
     tb = bot_state.get_bot_module()
     uid = 913987654
     app.dependency_overrides[get_current_user_id] = lambda: uid

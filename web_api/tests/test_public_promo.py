@@ -14,7 +14,7 @@ from services.miniapp_policy import PAID_SUBJECTS, set_promo, subscription_acces
 from web_api import bot_state, config
 from web_api.main import app
 from web_api.session import create_session_token
-from web_api.routers.subscriptions import _plan_subjects
+from web_api.subscription_catalog import plan_subjects
 
 USER = 87654001
 ADMIN = next(iter(tb.ADMIN_IDS))
@@ -118,8 +118,8 @@ def test_subscription_header_exposed_to_cross_origin_client(public_state):
 
 
 def test_contextual_plan_coverage():
-    assert _plan_subjects({'histology_until_rule': 'expiry', 'anatomy': True}) == ['biology', 'physics', 'chemistry', 'histology', 'anatomy']
-    assert _plan_subjects({'histology_until_rule': 1, 'anatomy': False}) == ['biology', 'physics', 'chemistry']
+    assert plan_subjects({'histology_until_rule': 'expiry', 'anatomy': True}) == ['biology', 'physics', 'chemistry', 'histology', 'anatomy']
+    assert plan_subjects({'histology_until_rule': 1, 'anatomy': False}) == ['biology', 'physics', 'chemistry']
 
 
 def test_exam_trial_shared_by_bot_and_public_api_without_extending(public_state, monkeypatch):

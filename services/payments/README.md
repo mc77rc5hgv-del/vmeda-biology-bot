@@ -1,5 +1,9 @@
 # СБП codeePay
 
+Общая проверка тарифов и выдача подписки находятся в `subscriptions.py`. Telegram Stars обрабатывает
+`stars.py`, а счета и подтверждения СБП — `runtime.py`. Общая запись состояния владельца вынесена
+в `persistence.py`. Для точек входа бота и API см. [карту проекта](../../docs/architecture.md).
+
 API: `https://codeepay.xyz`. Ключ передаётся только
 сервером через `X-Api-Key` на `https://codeepay.xyz`. `POST /initiate_payment` создаёт счёт
 с `method_slug=sbp` и суммой в рублях. `POST /get_payment` возвращает финансовое подтверждение.
@@ -57,6 +61,6 @@ creation_unknown и не вызывает слепого повторного с
 - `CODEEPAY_CALLBACK_BASE_URL` — публичный HTTPS URL существующего API gateway.
 - `CODEEPAY_TIMEOUT_SECONDS=15`.
 
-СБП добавлена рядом с действующими Telegram Stars и **переводом на карту с ручным подтверждением**.
+СБП доступна рядом с Telegram Stars в меню подписок бота и Mini App. Для прежних переводов предусмотрена помощь через `/paysupport`.
 Цена, тариф и субъект подписки берутся из единого каталога владельца. Redirect/browser callback
 не меняет доступ. Miniapp хранит ID незавершённого платежа и показывает общую историю СБП из бота.

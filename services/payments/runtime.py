@@ -94,7 +94,7 @@ class BillingRuntime:
             self._create_waiting -= 1
 
     async def _checkout(self, user_id, tier_id, subject, request_key, source, expected_price=None):
-        from web_api.subscriptions import purchase_reason, validate_tier
+        from services.payments.subscriptions import purchase_reason, validate_tier
         kind = {'bot_badge': 'badge', 'web_manual': 'manual'}.get(source, 'subscription')
         # Reserve durably under the lock; never hold a global lock across provider I/O.
         async with self._create_lock:
@@ -264,7 +264,8 @@ class BillingRuntime:
                 payment = await self.fetch_provider(row['provider_id'])
             self.validate_binding(row, payment)
             validate_confirmation(self.order(row), payment, provider_payment_id=row['provider_id'])
-            from web_api.subscriptions import _persist, grant_preserving_history, purchase_reason
+            from services.payments.persistence import persist_payment_state
+            from services.payments.subscriptions import grant_preserving_history, purchase_reason
             async with self._lock:
                 row = self.ledger.get(order_id)
                 receipt = self.tb.stats['processed_payment_charge_ids'].get('codeepay:' + payment.event_id)
@@ -272,7 +273,7 @@ class BillingRuntime:
                     raise ValueError('Нет подтверждённой квитанции для решения')
                 target = 'applied' if action == 'apply_review' else 'resolved_keep'
                 if receipt['status'] == target:
-                    await _persist(self.tb)
+                    await persist_payment_state(self.tb)
                     self.ledger.update(order_id, target, resolve_review=True)
                     return self.ledger.get(order_id)
                 if receipt['status'] != 'review':
@@ -287,7 +288,7 @@ class BillingRuntime:
                 resolution = {'actor': actor, 'action': action, 'note': note.strip(), 'at': time.time()}
                 receipt.setdefault('resolution_history', []).append(resolution)
                 receipt['status'] = target
-                await _persist(self.tb)
+                await persist_payment_state(self.tb)
                 self.ledger.record_event(order_id, 'admin_resolution', resolution)
                 self.ledger.update(order_id, target, resolve_review=True, reason=note.strip())
                 return self.ledger.get(order_id)
@@ -338,7 +339,8 @@ class BillingRuntime:
             return
         from html import escape
         from services.payment_notifications import buyer_label
-        from web_api.subscriptions import _persist, grant_preserving_history, purchase_reason
+        from services.payments.persistence import persist_payment_state
+        from services.payments.subscriptions import grant_preserving_history, purchase_reason
         tb = self.tb
         async with self._lock:
             validate_confirmation(self.order(row), payment, provider_payment_id=row['provider_id'])
@@ -351,7 +353,7 @@ class BillingRuntime:
             if previous:
                 if previous.get('payment_id') != row['id'] or previous.get('user_id') != row['user_id']:
                     raise PaymentMismatch('Charge already belongs to another order')
-                await _persist(tb)  # recover a stats-write/ledger-write crash without regranting
+                await persist_payment_state(tb)  # recover a stats-write/ledger-write crash without regranting
                 self.ledger.update(row['id'], previous['status'], resolve_review=previous['status'] in ('applied', 'resolved_keep'), reason=previous.get('reason'))
                 return
             old = copy.deepcopy(tb.get_subscription(row['user_id']))
@@ -370,7 +372,7 @@ class BillingRuntime:
                 tb.stats.setdefault('subscription_purchase_log', []).append({'user_id': row['user_id'], 'tier': row['tier_id'],
                     'method': 'rubles', 'price': row['amount_minor'] // 100, 'ts': time.time(), 'status': 'review', 'provider': 'codeepay', 'payment_id': row['id']})
             receipts[charge_key] = receipt
-            await _persist(tb)
+            await persist_payment_state(tb)
             self.ledger.update(row['id'], receipt['status'], reason=reason)
         text = ('Оплата СБП получена. Текущая подписка сохранена; напиши @vmeda_helper для проверки платежа.' if reason
                 else f'✅ Подписка «{tb.SUBSCRIPTION_TIERS[row["tier_id"]]["title"]}» активирована. Доступ обновлён в боте и miniapp.')

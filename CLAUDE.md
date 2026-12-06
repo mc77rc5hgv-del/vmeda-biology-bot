@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A single-file Telegram bot (`telegram_bot.py`, aiogram 3.31.0 / Bot API 10.3, Python 3.12) that helps students at ВМедА (Military
-Medical Academy) prepare for entrance/subject exams: Biology, Physics, Chemistry, Anatomy, Histology. Content lives
-in top-level JSON files loaded into memory at import time. Hosted on Railway, auto-deploying from `main`.
+VMEDA serves a Telegram bot, a FastAPI backend and a Telegram Mini App. Start with the
+[project map](docs/architecture.md) for entry points, domain modules, storage ownership
+and production branches. `telegram_bot.py` remains the bot entry point and dispatcher.
 
 ## Commands
 

@@ -39,7 +39,7 @@ def settlement_order(tb, row):
 
 
 async def settle_badge(service, row, payment, *, resolution=None):
-    from web_api.subscriptions import _persist
+    from services.payments.persistence import persist_payment_state
     tb = service.tb
     async with service._lock:
         validate_confirmation(service.order(row), payment, provider_payment_id=row['provider_id'])
@@ -50,7 +50,7 @@ async def settle_badge(service, row, payment, *, resolution=None):
         if previous and (previous.get('payment_id') != row['id'] or previous.get('user_id') != row['user_id']):
             raise PaymentMismatch('Charge already belongs to another order')
         if previous and previous['status'] in ('applied', 'resolved_keep'):
-            await _persist(tb)
+            await persist_payment_state(tb)
             service.ledger.update(row['id'], previous['status'], resolve_review=True)
         else:
             service.ledger.update(row['id'], 'confirmed', net_minor=payment.evidence['net_minor'],
@@ -79,7 +79,7 @@ async def settle_badge(service, row, payment, *, resolution=None):
                 targets = {row['user_id'], RECIPIENT_ID, *tb.ADMIN_IDS}
                 order.setdefault('payment_notifications', {str(target): 'pending' for target in targets})
             receipts[key] = receipt
-            await _persist(tb)
+            await persist_payment_state(tb)
             if resolution:
                 service.ledger.record_event(row['id'], 'admin_resolution', resolution)
             service.ledger.update(row['id'], receipt['status'], resolve_review=bool(resolution), reason=reason)
@@ -88,7 +88,7 @@ async def settle_badge(service, row, payment, *, resolution=None):
 
 async def flush_notifications(service):
     """Retry pending work after restarts; never resend an ambiguous Telegram delivery."""
-    from web_api.subscriptions import _persist
+    from services.payments.persistence import persist_payment_state
     from services.payment_notifications import buyer_label
     tb = service.tb
     async with service._badge_notice_lock:
@@ -100,13 +100,13 @@ async def flush_notifications(service):
             for target, state in list(states.items()):
                 if state == 'sending':
                     states[target] = 'unknown'
-                    await _persist(tb)
+                    await persist_payment_state(tb)
                     continue
                 if state != 'pending':
                     continue
                 states[target] = 'sending'
                 try:
-                    await _persist(tb)
+                    await persist_payment_state(tb)
                 except Exception:
                     states[target] = 'pending'
                     raise
@@ -129,4 +129,4 @@ async def flush_notifications(service):
                     tb.logger.warning('Badge paid notification uncertain for order %s', order['id'])
                 else:
                     states[target] = 'sent'
-                await _persist(tb)
+                await persist_payment_state(tb)

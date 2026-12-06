@@ -742,7 +742,7 @@ async def main():
     call = invoice_calls[-1]
     assert call["currency"] == "XTR"
     assert call["prices"][0].amount == tb.SUBSCRIPTION_TIERS[28]["price_stars"]
-    from web_api.subscriptions import parse_payload
+    from services.payments.stars import parse_payload
     signed = parse_payload(tb, call["payload"])
     assert (signed["tier_id"], signed["user_id"], signed["source"]) == (28, non_admin, "bot")
     print("buy_sub_stars sends correct XTR invoice: OK")

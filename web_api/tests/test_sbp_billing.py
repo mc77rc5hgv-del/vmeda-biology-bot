@@ -147,7 +147,7 @@ async def test_weekly_anatomy_pass_and_winter_upgrade_are_scoped_and_charged_onc
 @pytest.mark.asyncio
 async def test_two_week_bundle_grants_exact_scope_and_duration_with_each_payment_flow(service, monkeypatch):
     from services.content_access import exam_entitled
-    from web_api.subscriptions import parse_payload
+    from services.payments.stars import parse_payload
 
     tb = service.tb
     tier_id = tb.access.ANATOMY_HISTOLOGY_TIER_ID
@@ -309,15 +309,15 @@ async def test_current_subscription_race_records_paid_review_without_downgrade(s
 
 @pytest.mark.asyncio
 async def test_write_failure_is_retryable_and_does_not_issue_double_subscription(service, monkeypatch):
-    import web_api.subscriptions as subscriptions
+    from services.payments import persistence
     row = await service.checkout(777123, 21, None, 'request-0001', 'bot')
-    persist = subscriptions._persist
-    monkeypatch.setattr(subscriptions, '_persist', AsyncMock(side_effect=OSError('synthetic disk failure')))
+    persist = persistence.persist_payment_state
+    monkeypatch.setattr(persistence, 'persist_payment_state', AsyncMock(side_effect=OSError('synthetic disk failure')))
     with pytest.raises(OSError):
         await service.settle(row, paid(row))
     assert service.ledger.get(row['id'])['state'] == 'confirmed'
     original = copy.deepcopy(service.tb.get_subscription(777123))
-    monkeypatch.setattr(subscriptions, '_persist', persist)
+    monkeypatch.setattr(persistence, 'persist_payment_state', persist)
     await service.settle(row, paid(row))
     assert service.ledger.get(row['id'])['state'] == 'applied'
     assert service.tb.get_subscription(777123) == original
