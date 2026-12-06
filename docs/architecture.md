@@ -11,6 +11,7 @@
 | Счета и подтверждения Telegram Stars | [`services/payments/stars.py`](../services/payments/stars.py) |
 | СБП в боте и обработка платежа | [`handlers/subscription_sbp.py`](../handlers/subscription_sbp.py), [`services/payments/runtime.py`](../services/payments/runtime.py) |
 | Каталог подписок для Mini App и веб-витрины | [`web_api/subscription_catalog.py`](../web_api/subscription_catalog.py) |
+| Состояние доступа к предмету и список предметов в ответах API | [`web_api/access_status.py`](../web_api/access_status.py), [`web_api/subject_catalog.py`](../web_api/subject_catalog.py) |
 | Вход, API-маршруты, ограничения запросов | [`web_api/main.py`](../web_api/main.py), [`web_api/routers/`](../web_api/routers/), [`web_api/deps.py`](../web_api/deps.py) |
 | Учебные материалы и загрузка банков | [`repositories/knowledge.py`](../repositories/knowledge.py), [`web_api/content.py`](../web_api/content.py), предметные JSON в корне |
 | Прогресс, избранное и журнал попыток | [`web_api/learning.py`](../web_api/learning.py), [`web_api/exam_journal.py`](../web_api/exam_journal.py) |

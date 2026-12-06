@@ -7,7 +7,7 @@ from services.miniapp_testers import has_test_access
 from fastapi import APIRouter, Depends
 
 from ..deps import get_current_user_id, get_fresh_bot_module
-from .access import SUBJECT_IDS, get_subject_access
+from ..access_status import SUBJECT_IDS, subject_access
 from .subjects import _anatomy_module_locked_reason, _chemistry_tickets_locked_reason
 from services.miniapp_policy import promo_active
 
@@ -38,7 +38,7 @@ def sync_state(user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh
             'this_month': tb.get_referral_count_this_month(user_id),
             'required_this_month': tb.REFERRAL_FULL_ACCESS_THRESHOLD,
         },
-        'subjects': {subject: get_subject_access(subject, user_id, tb).model_dump() for subject in sorted(SUBJECT_IDS)},
+        'subjects': {subject: subject_access(subject, user_id, tb).model_dump() for subject in sorted(SUBJECT_IDS)},
         'anatomy_modules': {
             key: _anatomy_module_locked_reason(tb, user_id, key) is None
             for key in tb.ANATOMY

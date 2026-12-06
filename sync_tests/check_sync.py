@@ -73,7 +73,7 @@ tb.has_manual_anatomy_demo_access=lambda uid:False
 tb.ANATOMY={'module1_osteology':{},'module7_nervous':{}}
 tb.anatomy_section_access_ok=anatomy_env['anatomy_section_access_ok']
 from web_api import bot_state, learning
-from web_api.routers import access as api_access
+from web_api import access_status as api_access
 checks=0
 
 # Legacy beta and bot retain their referral/trial contract. Public paid admission is checked below.
@@ -87,19 +87,19 @@ for tier in real_access.SUBSCRIPTION_TIERS:
         for expired in [False,True]:
             sub['expires']=time.time()+60 if not expired else time.time()-60
             for subject in ['biology','physics','chemistry']:
-                assert api_access._subject_is_open(tb,11,subject)==tb.has_subject_access(11,subject)
+                assert api_access.subject_is_open(tb,11,subject)==tb.has_subject_access(11,subject)
                 checks+=1
-            assert api_access._subject_is_open(tb,11,'histology')==tb.histology_access_ok(11)
+            assert api_access.subject_is_open(tb,11,'histology')==tb.histology_access_ok(11)
             checks+=1
             assert tb.anatomy_section_access_ok(11,'module1_osteology')
             assert tb.anatomy_section_access_ok(11,'module7_nervous')==tb.has_subscription_anatomy_access(11)
             expected_tests = not expired and (tier == real_access.ANATOMY_TEST_TIER_ID or tb.has_subscription_anatomy_access(11))
-            assert api_access._subject_is_open(tb,11,'anatomy_tests')==expected_tests
+            assert api_access.subject_is_open(tb,11,'anatomy_tests')==expected_tests
             checks+=3
 tb.stats['subscriptions'].clear()
 before=copy.deepcopy(tb.stats)
 for subject in api_access.SUBJECT_IDS:
-    api_access._subject_is_open(tb,11,subject)
+    api_access.subject_is_open(tb,11,subject)
 assert tb.stats==before
 from web_api.routers.sync import sync_state
 snapshot=sync_state(11,tb)
@@ -118,11 +118,11 @@ assert not enter(tb,11,'anatomy_tests')['allowed']
 
 # Referent month, manual access, old subscriptions and expiry are evaluated by native code.
 tb.stats['referral_monthly']['11']={'month':tb.local_today().strftime('%Y-%m'),'count':2}
-assert all(api_access._subject_is_open(tb,11,s) for s in ['biology','physics','chemistry','histology'])
+assert all(api_access.subject_is_open(tb,11,s) for s in ['biology','physics','chemistry','histology'])
 tb.stats['referral_monthly']['11']['month']='2000-01'
-assert not api_access._subject_is_open(tb,11,'biology')
+assert not api_access.subject_is_open(tb,11,'biology')
 tb.stats['manual_access_granted'].add(11)
-assert api_access._subject_is_open(tb,11,'biology')
+assert api_access.subject_is_open(tb,11,'biology')
 tb.stats['manual_access_granted'].clear()
 
 # Public admission gives the trial to both study subjects, independently of referral access.
@@ -130,19 +130,19 @@ os.environ['MINIAPP_ACCESS_MODE']='public'
 from services.miniapp_policy import PAID_SUBJECTS
 before=copy.deepcopy(tb.stats)
 for subject in PAID_SUBJECTS:
-    assert not api_access._subject_is_open(tb,11,subject)
+    assert not api_access.subject_is_open(tb,11,subject)
 assert tb.stats==before
 assert enter(tb,12,'anatomy_tests')['trial_started']
-assert api_access._subject_is_open(tb,12,'anatomy_tests')
-assert api_access._subject_is_open(tb,12,'histology')
-assert api_access._subject_is_open(tb,12,'anatomy')
-assert not any(api_access._subject_is_open(tb,12,s) for s in ('biology','physics','chemistry'))
+assert api_access.subject_is_open(tb,12,'anatomy_tests')
+assert api_access.subject_is_open(tb,12,'histology')
+assert api_access.subject_is_open(tb,12,'anatomy')
+assert not any(api_access.subject_is_open(tb,12,s) for s in ('biology','physics','chemistry'))
 assert not enter(tb,12,'histology')['trial_started']
 before=copy.deepcopy(tb.stats)
 tb.stats['miniapp_public_promo']={'active':True, 'history':[]}
-assert all(api_access._subject_is_open(tb,11,subject) for subject in api_access.SUBJECT_IDS)
+assert all(api_access.subject_is_open(tb,11,subject) for subject in api_access.SUBJECT_IDS)
 tb.stats['miniapp_public_promo']['active']=False
-assert all(not api_access._subject_is_open(tb,11,subject) for subject in PAID_SUBJECTS)
+assert all(not api_access.subject_is_open(tb,11,subject) for subject in PAID_SUBJECTS)
 assert {k:v for k,v in tb.stats.items() if k!='miniapp_public_promo'}==before
 
 # Owner identity must be the live object. No reload of stats.json, even before disk flush.

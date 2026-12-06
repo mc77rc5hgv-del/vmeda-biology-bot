@@ -7,8 +7,8 @@ from services.miniapp_testers import has_test_access
 from services.payments.runtime import available
 from services.payments.subscriptions import SUBJECTS, purchase_reason, validate_tier
 
-from .routers.access import get_subject_access
-from .routers.subjects import list_subjects
+from .access_status import subject_access
+from .subject_catalog import subject_summaries
 
 
 def iso(value):
@@ -58,6 +58,6 @@ def subscription_catalog(tb, user_id):
             'restricted_subject': sub.get('restricted_subject') if sub else None,
             'benefits': cfg.get('benefits', []), 'ai_remaining': None if unlimited else tb.ai_requests_left(user_id),
             'ai_limit': limit, 'ai_period': limit_type,
-            'access': [{'id': key, 'title': title, 'available': get_subject_access(key, user_id, tb).can_open_subject}
-                       for key, title in [*((s['id'], s['title']) for s in list_subjects(user_id, tb)),
+            'access': [{'id': key, 'title': title, 'available': subject_access(key, user_id, tb).can_open_subject}
+                       for key, title in [*((s['id'], s['title']) for s in subject_summaries(tb)),
                                           (tb.access.ANATOMY_TEST_SUBJECT, 'Тесты по анатомии')]]}}

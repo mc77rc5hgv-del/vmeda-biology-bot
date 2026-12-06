@@ -3,9 +3,15 @@
 from aiogram.types import CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-import telegram_bot as tb
 from services.payments import runtime as billing
 from services.payments.contracts import PaymentMismatch, ProviderNotReady
+
+
+def _billing_runtime():
+    # The dispatcher imports these handlers during startup.
+    import telegram_bot as tb
+
+    return billing.runtime(tb)
 
 
 async def cb_buy_sub_sbp(callback: CallbackQuery):
@@ -18,7 +24,7 @@ async def cb_buy_sub_sbp(callback: CallbackQuery):
         return
     tier_id = int(parts[1])
     subject = parts[2] if len(parts) == 3 else None
-    service = billing.runtime(tb)
+    service = _billing_runtime()
     if not service:
         await callback.answer("СБП временно недоступна", show_alert=True)
         return
@@ -45,7 +51,7 @@ async def cb_sbp_history(callback: CallbackQuery):
     if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
         await callback.answer("История платежей доступна в личном чате с ботом.", show_alert=True)
         return
-    service = billing.runtime(tb)
+    service = _billing_runtime()
     await callback.answer()
     rows = [row for row in service.ledger.history(callback.from_user.id) if row.get('kind') != 'manual'][:8] if service else []
     if not rows:
@@ -73,7 +79,7 @@ async def cb_check_sbp(callback: CallbackQuery):
     if getattr(getattr(callback.message, "chat", None), "type", None) != "private":
         await callback.answer("Проверь платёж в личном чате с ботом.", show_alert=True)
         return
-    service = billing.runtime(tb)
+    service = _billing_runtime()
     row = service.ledger.get(callback.data.split(":", 1)[1]) if service else None
     if not row or row['user_id'] != callback.from_user.id or row.get('kind') == 'manual':
         await callback.answer("Платёж не найден", show_alert=True)
