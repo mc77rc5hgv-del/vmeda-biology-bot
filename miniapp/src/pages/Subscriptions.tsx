@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, ShieldCheck, Sparkles } from "lucide-react";
-import { fetchSubscriptionCatalog, createSubscriptionInvoice, createSbpSubscription, fetchSubscriptionPayment, fetchBillingHistory, type SubscriptionPlan } from "../lib/apiClient";
+import { fetchSubscriptionCatalog, createSubscriptionInvoice, createSbpSubscription, fetchSubscriptionPayment, fetchBillingHistory, type SubscriptionPlan } from "../lib/api/billing";
 import { useAuthStore, useUiStore } from "../lib/store";
 import { canOpenInvoice, openInvoice, openPaymentLink, openTelegramLink, useTelegramBackButton } from "../lib/telegram";
 import { StateMessage } from "../components/StateMessage";
