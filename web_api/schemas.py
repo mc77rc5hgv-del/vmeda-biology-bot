@@ -1,4 +1,10 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+
+
+class InvoiceRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    tier_id: StrictInt
+    subject: str | None = None
 
 
 class TelegramAuthRequest(BaseModel):

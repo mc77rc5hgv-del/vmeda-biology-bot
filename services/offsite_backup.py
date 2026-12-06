@@ -158,15 +158,15 @@ async def periodic(tb=None):
                 names.extend(name for name in ('billing.sqlite3', 'broadcast.sqlite3')
                              if (Path(directory) / name).is_file())
             if owner:
-                from web_api.subscriptions import _persist
+                from services.payments.persistence import persist_payment_state
                 from services.payments.runtime import runtime
                 billing = runtime(tb)
                 if billing:
                     async with billing._lock:
-                        await _persist(tb)
+                        await persist_payment_state(tb)
                         bundle = await asyncio.to_thread(snapshot, directory, names)
                 else:
-                    await _persist(tb)
+                    await persist_payment_state(tb)
                     bundle = await asyncio.to_thread(snapshot, directory, names)
             else:
                 bundle = await asyncio.to_thread(snapshot, directory, names)

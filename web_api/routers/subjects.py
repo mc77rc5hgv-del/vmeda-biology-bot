@@ -15,26 +15,18 @@ from services.content_access import ANATOMY_MAINTENANCE_NOTICE, EXAM_TRIAL_CLOSE
 from services.anatomy_feedback import get_anatomy_answer_feedback
 from ..deps import get_current_user_id, get_fresh_bot_module, require_anatomy_test_access
 
+from ..subject_catalog import MAINTENANCE_REASON, subject_summaries, with_maintenance
+
 router = APIRouter(prefix="/api/v1", tags=["subjects"])
 
 # Динамические предметы идут через content.py; постепенно подключаемые статичные — через
 # static_content.py. Маршруты остаются едиными для клиента.
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MAINTENANCE_REASON = (
-    "Раздел временно закрыт на полную переработку материалов и структуры. "
-    "Он вернётся после повторной проверки качества."
-)
 
 
 def _check_subject_maintenance(tb, subject_id: str) -> None:
     if tb.dynamic_course_under_maintenance(subject_id) and not promo_active(tb):
         raise HTTPException(status_code=503, detail=MAINTENANCE_REASON)
-
-
-def _with_maintenance(tb, summary: dict) -> dict:
-    if tb.dynamic_course_under_maintenance(summary.get("id")) and not promo_active(tb):
-        return {**summary, "maintenance": True, "maintenance_reason": MAINTENANCE_REASON}
-    return summary
 
 
 def _not_found(exc: content.ContentNotFoundError) -> HTTPException:
@@ -711,12 +703,7 @@ def list_subjects(
     _user_id: int = Depends(get_current_user_id),
     tb=Depends(get_fresh_bot_module),
 ) -> list[dict]:
-    summaries = [
-        *[_with_maintenance(tb, content.to_subject_summary(course)) for course in tb.DYNAMIC_COURSES],
-        *static_content.list_subject_summaries(tb),
-    ]
-    # Итог по предмету здесь же, чтобы экран прогресса не запрашивал каждый предмет отдельно.
-    return [{**summary, "total_items": search.total_items(tb, summary["id"])} for summary in summaries]
+    return subject_summaries(tb)
 
 
 @router.get("/subjects/{subject_id}")
@@ -728,7 +715,7 @@ def get_subject(
     try:
         if subject_id in static_content.SUPPORTED_SUBJECT_IDS:
             return static_content.get_subject_detail(tb, subject_id)
-        return _with_maintenance(tb, content.get_subject_detail(tb.DYNAMIC_COURSES, subject_id))
+        return with_maintenance(tb, content.get_subject_detail(tb.DYNAMIC_COURSES, subject_id))
     except content.ContentNotFoundError as exc:
         raise _not_found(exc) from exc
 

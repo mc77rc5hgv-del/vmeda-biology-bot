@@ -86,7 +86,8 @@ async def check_miniapp_payments():
     import copy
     import json
     from types import SimpleNamespace
-    from web_api import subscriptions as billing
+    from services.payments import stars as billing
+    from services.payments.subscriptions import purchase_reason
     uid = 910234567
     tb.stats['total_users'].add(uid)
     tb.stats.setdefault('usernames', {})[str(uid)] = 'preserved_username'
@@ -168,11 +169,11 @@ async def check_miniapp_payments():
     assert renewed['unknown_existing_field'] == old['unknown_existing_field']
     assert tb.sub_ai_requests_left(uid) == old_remaining + tb.SUBSCRIPTION_TIERS[21]['ai_limit']
     assert billing.payment_receipt(tb, uid, id2)['previous_subscription'] == old
-    assert billing.purchase_reason(tb, uid, 20, 'biology') is not None
+    assert purchase_reason(tb, uid, 20, 'biology') is not None
     renewed['ai_used_monthly'] = {'month': tb._current_ai_month_key(), 'count': 100}
-    assert billing.purchase_reason(tb, uid, 26, None) is not None, 'monthly switch lost paid remaining requests'
+    assert purchase_reason(tb, uid, 26, None) is not None, 'monthly switch lost paid remaining requests'
     renewed['anatomy'] = True
-    assert billing.purchase_reason(tb, uid, 21, None) is not None, 'renewal lost enhanced rights'
+    assert purchase_reason(tb, uid, 21, None) is not None, 'renewal lost enhanced rights'
     renewed['anatomy'] = False
     # A better subscription activated after invoice creation must remain intact.
     review_payload, review_id = billing.make_payload(tb, uid, 21, None)
@@ -742,7 +743,7 @@ async def main():
     call = invoice_calls[-1]
     assert call["currency"] == "XTR"
     assert call["prices"][0].amount == tb.SUBSCRIPTION_TIERS[28]["price_stars"]
-    from web_api.subscriptions import parse_payload
+    from services.payments.stars import parse_payload
     signed = parse_payload(tb, call["payload"])
     assert (signed["tier_id"], signed["user_id"], signed["source"]) == (28, non_admin, "bot")
     print("buy_sub_stars sends correct XTR invoice: OK")
