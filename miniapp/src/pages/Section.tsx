@@ -25,7 +25,8 @@ const PAGE_SIZE = 50;
 export function SectionPage() {
   const { subjectId = "", sectionId = "" } = useParams();
   const navigate = useNavigate();
-  useTelegramBackButton(() => navigate(`/subjects/${subjectId}`));
+  useTelegramBackButton(() => navigate(subjectId === "biochemistry"
+    ? "/subjects/biochemistry/program" : `/subjects/${subjectId}`));
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const showMore = useCallback(() => setVisibleCount((count) => count + PAGE_SIZE), []);
   const hasSession = hasContentSession();

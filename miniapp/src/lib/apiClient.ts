@@ -462,6 +462,34 @@ export async function fetchRealSubjects(): Promise<SubjectSummary[]> {
   return wire.map(toSubjectSummary);
 }
 
+export interface BiochemistryCreditQuestion {
+  number: number;
+  title: string;
+  short_title: string;
+}
+
+export interface BiochemistryCreditCatalog {
+  question_count: number;
+  topics: { id: number; title: string; questions: BiochemistryCreditQuestion[] }[];
+}
+
+export interface BiochemistryCreditAnswer extends BiochemistryCreditQuestion {
+  topic: number;
+  paragraphs: string[];
+  diagrams: { caption: string; width: number; height: number; url: string }[];
+}
+
+const BIOCHEMISTRY_CREDIT = "/api/v1/subjects/biochemistry/credit/questions";
+
+export function fetchBiochemistryCredit(signal: AbortSignal): Promise<BiochemistryCreditCatalog> {
+  return apiFetch(BIOCHEMISTRY_CREDIT, { signal });
+}
+
+export async function fetchBiochemistryCreditAnswer(number: number, signal: AbortSignal): Promise<BiochemistryCreditAnswer> {
+  const answer = await apiFetch<BiochemistryCreditAnswer>(`${BIOCHEMISTRY_CREDIT}/${number}`, { signal });
+  return { ...answer, diagrams: answer.diagrams.map((diagram) => ({ ...diagram, url: absoluteApiUrl(diagram.url) })) };
+}
+
 export async function fetchRealSubjectDetail(subjectId: string): Promise<SubjectDetail> {
   const wire: SubjectDetailWire = await apiFetch(`/api/v1/subjects/${encodeURIComponent(subjectId)}`);
   const sections: ContentSection[] = wire.sections.map((s) => ({

@@ -29,6 +29,14 @@
   backdrop-filter: blur(8px);
 }
 
+.zoomHintBelow {
+  display: block;
+  padding: 8px;
+  color: var(--subject-ink, var(--academic-blue));
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
 .backdrop {
   position: fixed;
   inset: 0;

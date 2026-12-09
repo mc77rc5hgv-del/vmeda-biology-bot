@@ -1,8 +1,8 @@
 import { subscriptionPath } from "../lib/subscriptions";
 import { useEffect, useRef } from "react";
-import { BookOpenCheck, ChevronRight, Layers, ListChecks, Lock, Microscope, Sparkles, SquareCheckBig } from "lucide-react";
+import { ArrowLeft, BookOpenCheck, ChevronRight, Layers, ListChecks, Lock, Microscope, Sparkles, SquareCheckBig } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { enterSubject, hasContentSession, fetchAccessStatus, fetchLearningState, fetchSubjectDetail, isRealBackedSubject } from "../lib/api";
 import { formatMaterialCount } from "../lib/format";
 import { subjectIcon } from "../lib/subjectIcons";
@@ -14,7 +14,7 @@ import { Skeleton } from "../components/Skeleton";
 import { StateMessage } from "../components/StateMessage";
 import styles from "./Subject.module.css";
 
-export function SubjectPage() {
+export function SubjectPage({ program = false }: { program?: boolean }) {
   const { subjectId = "" } = useParams();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -30,7 +30,8 @@ export function SubjectPage() {
       entryMutation.mutate();
     }
   }, [subjectId, entryMutation]);
-  useTelegramBackButton(() => navigate("/"));
+  const biochemistryMenu = subjectId === "biochemistry" && !program;
+  useTelegramBackButton(() => navigate(program ? "/subjects/biochemistry" : "/"));
 
   const subjectQuery = useQuery({
     queryKey: ["subject", subjectId],
@@ -41,6 +42,8 @@ export function SubjectPage() {
     queryFn: () => fetchAccessStatus(subjectId),
   });
   const learningQuery = useQuery({ queryKey: ["learning"], queryFn: fetchLearningState });
+
+  if (program && subjectId !== "biochemistry") return <Navigate to={`/subjects/${subjectId}`} replace />;
 
   if (subjectQuery.isLoading || accessQuery.isLoading || entryMutation.isPending) {
     return (
@@ -76,13 +79,14 @@ export function SubjectPage() {
 
   return (
     <div className="screen">
+      {program && <Link className={styles.programBack} to="/subjects/biochemistry"><ArrowLeft size={18} aria-hidden="true" />К биохимии</Link>}
       <div className={styles.header}>
         {entryMutation.isError && <StateMessage title="Не удалось открыть доступ" onRetry={() => entryMutation.mutate()} />}
         <div className={styles.titleRow}>
           <span className={styles.subjectIcon} aria-hidden="true"><Icon icon={subjectIcon(subject.id)} size={24} /></span>
           <div className={styles.titleCopy}>
-            <h1 className={styles.title}>{subject.title}</h1>
-            {!locked && totalMaterials > 0 && <span className={styles.subtitle}>{formatMaterialCount(totalMaterials)}</span>}
+            <h1 className={styles.title}>{program ? "Программа" : subject.title}</h1>
+            {!locked && !biochemistryMenu && totalMaterials > 0 && <span className={styles.subtitle}>{formatMaterialCount(totalMaterials)}</span>}
           </div>
         </div>
         {locked && subjectId !== "anatomy" ? (
@@ -91,7 +95,7 @@ export function SubjectPage() {
             title="Раздел пока недоступен"
             body={accessQuery.data?.lockedReason ?? subject.lockedReason ?? "Открой доступ через подписку или рефералов."}
           />
-        ) : !locked && (
+        ) : !locked && !biochemistryMenu && (
           <div className={styles.readinessRow}>
             <ProgressBar percent={readiness} color={`var(--subject-${subject.accent}-fg)`} label="Готовность" />
             <span className={styles.readinessValue}>Изучено {completedMaterials} · {readiness}%</span>
@@ -152,7 +156,28 @@ export function SubjectPage() {
         </div>
       )}
 
-      {!locked && (
+      {!locked && biochemistryMenu && (
+        <div className={styles.sectionList}>
+          {[
+            { title: "Программа", label: "Занятия и материалы курса", icon: Layers, path: "program" },
+            { title: "Зачёт", label: "Вопросы с ответами и схемами, билеты", icon: BookOpenCheck, path: "credit" },
+          ].map(({ title, label, icon, path }) => (
+            <PressableCard key={path} className={styles.sectionRow} onClick={() => {
+              hapticSelection();
+              navigate(`/subjects/biochemistry/${path}`);
+            }}>
+              <span className={styles.sectionIcon} aria-hidden="true"><Icon icon={icon} size={20} /></span>
+              <div className={styles.sectionCopy}>
+                <div className={styles.sectionTitle}>{title}</div>
+                <div className={styles.sectionCount}>{label}</div>
+              </div>
+              <Icon icon={ChevronRight} size={18} />
+            </PressableCard>
+          ))}
+        </div>
+      )}
+
+      {!locked && !biochemistryMenu && (
         <>
           <h2 className={styles.sectionsHeading}>Разделы</h2>
           <div className={styles.sectionList}>
