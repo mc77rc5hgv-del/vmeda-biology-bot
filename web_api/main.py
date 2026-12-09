@@ -53,11 +53,13 @@ if sync_mode != 'gateway':
     # The gateway forwards all public API calls. Only the owner and legacy modes
     # execute these handlers and need their Telegram and course dependencies.
     from .routers import access, ai, anatomy_runs, auth, learning, me, storefront, subjects, subscriptions, sync
+    from .routers import biochemistry_credit
 
     app.include_router(auth.router)
     app.include_router(me.router)
     app.include_router(access.router)
     app.include_router(subjects.router)
+    app.include_router(biochemistry_credit.router)
     app.include_router(ai.router)
     app.include_router(learning.router)
     app.include_router(sync.router)
