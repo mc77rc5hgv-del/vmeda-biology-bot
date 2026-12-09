@@ -6,14 +6,17 @@ interface AuthenticatedImageProps {
   src: string;
   alt: string;
   className?: string;
+  width?: number;
+  height?: number;
+  hintBelow?: boolean;
 }
 
 /** Защищённые media-endpoint'ы требуют Bearer-токен, который обычный <img src> не отправляет. */
-export function AuthenticatedImage({ src, alt, className }: AuthenticatedImageProps) {
-  return <AuthenticatedImageRequest key={src} src={src} alt={alt} className={className} />;
+export function AuthenticatedImage(props: AuthenticatedImageProps) {
+  return <AuthenticatedImageRequest key={props.src} {...props} />;
 }
 
-function AuthenticatedImageRequest({ src, alt, className }: AuthenticatedImageProps) {
+function AuthenticatedImageRequest({ src, alt, className, width, height, hintBelow }: AuthenticatedImageProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -72,7 +75,11 @@ function AuthenticatedImageRequest({ src, alt, className }: AuthenticatedImagePr
     <p>Изображение не загрузилось</p>
     <button type="button" onClick={() => { setFailed(false); setObjectUrl(null); setRetry((value) => value + 1); }}>Повторить загрузку</button>
   </div>;
-  if (!objectUrl) return <div aria-hidden="true" className={className}>Загрузка изображения…</div>;
+  if (!objectUrl) return (
+    <div aria-hidden="true" className={className} style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}>
+      Загрузка изображения…
+    </div>
+  );
 
   return (
     <>
@@ -83,8 +90,9 @@ function AuthenticatedImageRequest({ src, alt, className }: AuthenticatedImagePr
         onClick={() => {setScale(1); setExpanded(true);}}
         aria-label={`Открыть изображение «${alt}» в полном размере`}
       >
-        <img src={objectUrl} alt={alt} className={className} onError={() => { setFailed(true); setExpanded(false); }} />
-        <span className={styles.zoomHint}>Нажмите, чтобы увеличить</span>
+        <img src={objectUrl} alt={alt} className={className} width={width} height={height}
+          onError={() => { setFailed(true); setExpanded(false); }} />
+        <span className={hintBelow ? styles.zoomHintBelow : styles.zoomHint}>Нажмите, чтобы увеличить</span>
       </button>
 
       {expanded && (
