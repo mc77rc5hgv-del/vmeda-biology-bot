@@ -6301,6 +6301,9 @@ dp.include_router(physiology_handlers.router)
 from handlers import dynamic_courses as dynamic_course_handlers  # noqa: E402 — deliberately late
 
 dp.include_router(dynamic_course_handlers.router)
+from handlers import biochemistry_credit as biochemistry_credit_handlers  # noqa: E402
+
+dp.include_router(biochemistry_credit_handlers.router)
 get_dynamic_course_keyboard = dynamic_course_handlers.get_dynamic_course_keyboard
 get_dynamic_section_keyboard = dynamic_course_handlers.get_dynamic_section_keyboard
 get_dynamic_lesson_keyboard = dynamic_course_handlers.get_dynamic_lesson_keyboard

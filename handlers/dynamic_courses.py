@@ -92,6 +92,8 @@ def get_dynamic_course_keyboard(course_index: int):
     # not be exposed merely because the editor can bypass maintenance.
     if course.get("ai_mode") and not tb.dynamic_course_under_maintenance(course):
         builder.button(text="🤖 VMedA AI по предмету", callback_data=f"dyn_ai:{course_index}")
+    if course.get("id") == "biochemistry":
+        builder.button(text="К биохимии", callback_data=f"dyn_c:{course_index}")
     course_number = course.get("course", 2)
     builder.button(text=f"🔙 К {course_number}-му курсу", callback_data=f"course_menu:{course_number}")
     builder.adjust(1)
@@ -116,16 +118,18 @@ async def cb_dynamic_ai(callback: CallbackQuery):
 
 def get_dynamic_section_keyboard(course_index: int, section_index: int):
     builder = InlineKeyboardBuilder()
-    section = tb.DYNAMIC_COURSES[course_index]["sections"][section_index]
+    course = tb.DYNAMIC_COURSES[course_index]
+    section = course["sections"][section_index]
+    back = "dyn_p" if course.get("id") == "biochemistry" else "dyn_c"
     if section.get("groups"):
         for group_index, group in enumerate(section["groups"]):
             builder.button(text=group["title"], callback_data=f"dyn_g:{course_index}:{section_index}:{group_index}:0")
-        builder.button(text="🔙 К разделам", callback_data=f"dyn_c:{course_index}")
+        builder.button(text="🔙 К разделам", callback_data=f"{back}:{course_index}")
         builder.adjust(1)
         return builder.as_markup()
     for lesson_index, lesson in enumerate(section["lessons"]):
         builder.button(text=lesson["title"], callback_data=f"dyn_l:{course_index}:{section_index}:{lesson_index}")
-    builder.button(text="🔙 К разделам", callback_data=f"dyn_c:{course_index}")
+    builder.button(text="🔙 К разделам", callback_data=f"{back}:{course_index}")
     builder.adjust(1)
     return builder.as_markup()
 
@@ -238,20 +242,30 @@ def get_dynamic_item(course_index: int, section_index: int | None = None, lesson
         return None
 
 
-@router.callback_query(F.data.startswith("dyn_c:"))
+@router.callback_query(F.data.startswith(("dyn_c:", "dyn_p:")))
 async def cb_dynamic_course(callback: CallbackQuery):
     try:
-        course_index = int(callback.data.split(":")[1])
+        route, raw_index = callback.data.split(":")
+        course_index = int(raw_index)
     except (ValueError, IndexError):
         await callback.answer("Предмет не найден", show_alert=True)
         return
     course = get_dynamic_item(course_index)
-    if not course:
+    if not course or (route == "dyn_p" and course.get("id") != "biochemistry"):
         await callback.answer("Предмет не найден", show_alert=True)
         return
     if await deny_maintenance_course(callback, course_index):
         return
     await callback.answer()
+    if route == "dyn_c" and course.get("id") == "biochemistry":
+        keyboard = InlineKeyboardBuilder()
+        keyboard.button(text="Программа", callback_data=f"dyn_p:{course_index}")
+        keyboard.button(text="Зачёт", callback_data=f"bio_credit:{course_index}:m")
+        keyboard.button(text="🔙 Ко 2-му курсу", callback_data=f"course_menu:{course.get('course', 2)}")
+        keyboard.adjust(1)
+        await tb.safe_edit_text(callback.message, "📚 <b>Биохимия</b>", parse_mode="HTML",
+                                reply_markup=keyboard.as_markup())
+        return
     preview_notice = ""
     if tb.dynamic_course_under_maintenance(course):
         preview_notice = (
@@ -260,7 +274,7 @@ async def cb_dynamic_course(callback: CallbackQuery):
         )
     await tb.safe_edit_text(
         callback.message,
-        f"{course.get('emoji', '📚')} <b>{html.escape(course['title'])}</b>\n{tb.DIVIDER}\n\n"
+        f"{course.get('emoji', '📚')} <b>{html.escape(course['title'])}{' · Программа' if route == 'dyn_p' else ''}</b>\n{tb.DIVIDER}\n\n"
         f"{html.escape(course.get('description', 'Выберите раздел:'))}{preview_notice}",
         parse_mode="HTML",
         reply_markup=get_dynamic_course_keyboard(course_index),

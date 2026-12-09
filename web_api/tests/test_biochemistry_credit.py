@@ -1,0 +1,95 @@
+import asyncio
+import re
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+from aiogram.types import Message
+from fastapi.testclient import TestClient
+
+import telegram_bot as tb
+from handlers import biochemistry_credit as bot_credit, dynamic_courses
+from web_api import config
+from web_api.main import app
+from web_api.session import create_session_token
+
+QUESTIONS = "/api/v1/subjects/biochemistry/credit/questions"
+CLIENT = TestClient(app)
+USER_ID = 972_328_489
+
+
+def headers():
+    return {"Authorization": f"Bearer {create_session_token(USER_ID, config.SESSION_SECRET)}"}
+
+
+def test_credit_questions_and_all_schemes_open_through_real_api():
+    catalog = CLIENT.get(QUESTIONS, headers=headers()).json()
+    questions = [question for topic in catalog["topics"] for question in topic["questions"]]
+    assert catalog["question_count"] == 65
+    assert [item["number"] for item in questions] == list(range(1, 66))
+    for item in questions:
+        response = CLIENT.get(f"{QUESTIONS}/{item['number']}", headers=headers())
+        assert response.status_code == 200
+        answer = response.json()
+        assert answer["title"] == item["title"]
+        assert all(paragraph.strip() for paragraph in answer["paragraphs"])
+        assert 0 < len(bot_credit.answer_text(answer)) < 4096
+        assert answer["diagrams"]
+        for diagram in answer["diagrams"]:
+            photo = CLIENT.get(diagram["url"], headers=headers())
+            assert photo.status_code == 200
+            assert photo.headers["content-type"] == "image/jpeg"
+            assert photo.content.startswith(b"\xff\xd8\xff")
+            assert diagram["width"] > 0 and diagram["height"] > 0
+
+
+def test_credit_rejects_unauthenticated_and_invalid_direct_links(monkeypatch):
+    diagram = f"{QUESTIONS}/1/diagrams/1"
+    for route in [QUESTIONS, f"{QUESTIONS}/1", diagram]:
+        assert CLIENT.get(route).status_code == 401
+    assert CLIENT.get(f"{QUESTIONS}/66", headers=headers()).status_code == 404
+    assert CLIENT.get(f"{QUESTIONS}/1/diagrams/0", headers=headers()).status_code == 404
+    monkeypatch.setattr(tb, "dynamic_course_under_maintenance", lambda subject: subject == "biochemistry")
+    for route in [QUESTIONS, f"{QUESTIONS}/1", diagram]:
+        assert CLIENT.get(route, headers=headers()).status_code == 503
+
+
+def test_telegram_credit_menu_tickets_program_and_answer(monkeypatch):
+    index = next(i for i, subject in enumerate(tb.DYNAMIC_COURSES) if subject["id"] == "biochemistry")
+    prefix = f"bio_credit:{index}"
+    message = MagicMock(spec=Message)
+    message.answer_photo = AsyncMock()
+    message.answer = AsyncMock()
+    message.edit_reply_markup = AsyncMock()
+    callback = SimpleNamespace(message=message, answer=AsyncMock(), from_user=SimpleNamespace(id=USER_ID))
+    edit = AsyncMock()
+    monkeypatch.setattr(tb, "safe_edit_text", edit)
+
+    def buttons():
+        return [item for row in edit.call_args.kwargs["reply_markup"].inline_keyboard for item in row]
+
+    callback.data = f"dyn_c:{index}"
+    asyncio.run(dynamic_courses.cb_dynamic_course(callback))
+    assert [item.text for item in buttons()][:2] == ["Программа", "Зачёт"]
+    callback.data = f"dyn_p:{index}"
+    asyncio.run(dynamic_courses.cb_dynamic_course(callback))
+    assert any(item.callback_data.startswith(f"dyn_s:{index}:") for item in buttons())
+
+    callback.data = f"{prefix}:m"
+    asyncio.run(bot_credit.open_credit(callback))
+    assert [item.text for item in buttons()][:2] == ["Вопросы", "Билеты"]
+    callback.data = f"{prefix}:t"
+    asyncio.run(bot_credit.open_credit(callback))
+    assert "Билетов пока нет" in edit.call_args.args[1]
+
+    callback.data = f"{prefix}:l:0:1"
+    asyncio.run(bot_credit.open_credit(callback))
+    assert buttons()[0].callback_data == f"{prefix}:a:9"
+    callback.data = f"{prefix}:a:13"
+    asyncio.run(bot_credit.open_credit(callback))
+    assert message.answer_photo.await_count == 2
+    rendered = message.answer.call_args.args[0]
+    assert rendered.startswith("<b>13.")
+    assert "нуклеотидов" in rendered
+    callback.data = f"{prefix}:l:-1:0"
+    asyncio.run(bot_credit.open_credit(callback))
+    assert re.search("не найден", callback.answer.call_args.args[0])
