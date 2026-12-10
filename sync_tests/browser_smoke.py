@@ -4,6 +4,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 
@@ -29,19 +30,27 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
             context.add_init_script("""window.Telegram={WebApp:{initData: %s, themeParams:{}, colorScheme:'light', ready(){}, expand(){}, onEvent(){}, offEvent(){}, BackButton:{show(){},hide(){},onClick(){},offClick(){}}}};""" % json.dumps(init_data))
             context.route('https://telegram.org/**', lambda route: route.abort())
 
+            login_requests = 0
             histology_access_requests = 0
+            handoff_until = None
 
             def relay(route):
-                nonlocal histology_access_requests
+                nonlocal login_requests, histology_access_requests, handoff_until
                 request = route.request
                 path = request.url.split('8000', 1)[1]
                 cors = {'Access-Control-Allow-Origin': base, 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
                         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'}
                 if request.method == 'OPTIONS':
                     return route.fulfill(status=204, headers=cors)
+                if request.method == 'POST' and path == '/api/v1/auth/telegram':
+                    login_requests += 1
+                    if login_requests == 1:
+                        return route.fulfill(status=502, headers=cors)
                 if request.method == 'GET' and path == '/api/v1/access/histology':
                     histology_access_requests += 1
-                    if histology_access_requests <= 2:
+                    if handoff_until is None:
+                        handoff_until = time.monotonic() + 15
+                    if time.monotonic() < handoff_until:
                         return route.fulfill(status=502, headers=cors)
                 response = client.request(request.method, gateway_url + path,
                                           headers={key: value for key, value in request.headers.items() if key.lower() not in {'host', 'origin', 'content-length'}},
@@ -55,7 +64,7 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(base + '/#/histology/exam')
             page.get_by_role('button', name='УГАДАЙ ПРЕПАРАТ', exact=True).click()
-            assert histology_access_requests >= 3
+            assert login_requests == 2 and histology_access_requests >= 3
             page.get_by_role('button', name=re.compile('Практический зачёт')).click()
             page.get_by_role('button', name='Показать ответ').click()
             before = client.get(gateway_url+'/api/v1/histology/exam/stats', headers=headers).json()['attempts']
@@ -77,4 +86,5 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
         server.shutdown()
         server.server_close()
     return {'browser_histology_duplicate_click': True, 'browser_anatomy_resume': True,
-            'browser_read_recovers_after_502': True, 'browser_runtime_errors': []}
+            'browser_login_recovers_after_502': True, 'browser_recovers_after_15_second_handoff': True,
+            'browser_runtime_errors': []}
