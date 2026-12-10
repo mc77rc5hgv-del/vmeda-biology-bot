@@ -66,7 +66,10 @@ async function deadlineFetch<T>(url: string, init: RequestInit | undefined, cons
   const timer = window.setTimeout(() => controller.abort(), 90_000);
   try {
     const method = (init?.method ?? "GET").toUpperCase();
-    const retryDelays = method === "GET" || method === "HEAD" ? [400, 900, 1800, 3000] : [];
+    // Login can issue another session for the same Telegram identity. Purchase calls are single-shot.
+    const retryable = method === "GET" || method === "HEAD" ||
+      (method === "POST" && url === `${API_BASE_URL}/api/v1/auth/telegram`);
+    const retryDelays = retryable ? [400, 900, 1800, 3000, 3500, 3500, 3500, 3500, 3500] : [];
     for (const delay of retryDelays) {
       try {
         const response = await fetch(url, {...init, signal: controller.signal});
