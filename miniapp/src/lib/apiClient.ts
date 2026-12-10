@@ -55,6 +55,19 @@ async function deadlineFetch<T>(url: string, init: RequestInit | undefined, cons
   init?.signal?.addEventListener("abort", forwardAbort, {once: true});
   const timer = window.setTimeout(() => controller.abort(), 90_000);
   try {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const retryDelays = method === "GET" || method === "HEAD" ? [400, 900, 1800, 3000] : [];
+    for (const delay of retryDelays) {
+      try {
+        const response = await fetch(url, {...init, signal: controller.signal});
+        if (![502, 503, 504].includes(response.status)) return consume(response);
+        await response.body?.cancel();
+      } catch (error) {
+        if (!(error instanceof TypeError) || controller.signal.aborted) throw error;
+      }
+      await new Promise<void>(resolve => window.setTimeout(resolve, delay));
+      controller.signal.throwIfAborted();
+    }
     return await consume(await fetch(url, {...init, signal: controller.signal}));
   } catch (error) {
     if (init?.signal?.aborted) throw error;

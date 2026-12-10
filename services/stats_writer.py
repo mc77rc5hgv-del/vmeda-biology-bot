@@ -17,6 +17,24 @@ class ChangedDuringCopy(Exception):
     pass
 
 
+def _replace_windows(source, destination):
+    import ctypes
+    from ctypes import wintypes
+
+    move = ctypes.WinDLL('kernel32', use_last_error=True).MoveFileExW
+    move.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD)
+    move.restype = wintypes.BOOL
+    replace_existing, write_through = 0x1, 0x8
+    # Windows readers can temporarily hold the destination without share-delete.
+    for delay in (.02, .04, .08, .16, 0):
+        if move(os.path.abspath(source), os.path.abspath(destination), replace_existing | write_through):
+            return
+        error = ctypes.get_last_error()
+        if error not in (5, 32, 33) or not delay:
+            raise ctypes.WinError(error)
+        time.sleep(delay)
+
+
 class StatsWriter:
     def __init__(self, source, path, logger):
         self.source, self.path, self.logger = source, path, logger
@@ -79,6 +97,9 @@ class StatsWriter:
             json.dump(data, stream, ensure_ascii=False, indent=2)
             stream.flush()
             os.fsync(stream.fileno())
+        if os.name == 'nt':
+            _replace_windows(tmp, self.path)
+            return
         os.replace(tmp, self.path)
         directory = os.open(os.path.dirname(os.path.abspath(self.path)), os.O_RDONLY)
         try:

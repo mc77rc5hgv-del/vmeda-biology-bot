@@ -2,6 +2,7 @@
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -28,21 +29,34 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
             context.add_init_script("""window.Telegram={WebApp:{initData: %s, themeParams:{}, colorScheme:'light', ready(){}, expand(){}, onEvent(){}, offEvent(){}, BackButton:{show(){},hide(){},onClick(){},offClick(){}}}};""" % json.dumps(init_data))
             context.route('https://telegram.org/**', lambda route: route.abort())
 
+            histology_access_requests = 0
+
             def relay(route):
+                nonlocal histology_access_requests
                 request = route.request
-                response = client.request(request.method, gateway_url + request.url.split('8000', 1)[1],
+                path = request.url.split('8000', 1)[1]
+                cors = {'Access-Control-Allow-Origin': base, 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+                        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'}
+                if request.method == 'OPTIONS':
+                    return route.fulfill(status=204, headers=cors)
+                if request.method == 'GET' and path == '/api/v1/access/histology':
+                    histology_access_requests += 1
+                    if histology_access_requests == 1:
+                        return route.fulfill(status=502, headers=cors)
+                response = client.request(request.method, gateway_url + path,
                                           headers={key: value for key, value in request.headers.items() if key.lower() not in {'host', 'origin', 'content-length'}},
                                           content=request.post_data_buffer)
                 route.fulfill(status=response.status_code, body=response.content,
-                              headers={'Content-Type': response.headers.get('content-type', 'application/json'),
-                                       'Access-Control-Allow-Origin': base, 'Access-Control-Allow-Headers': 'Authorization, Content-Type'})
+                              headers={**cors, 'Content-Type': response.headers.get('content-type', 'application/json')})
 
             context.route('http://localhost:8000/**', relay)
             page = context.new_page()
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(base + '/#/histology/exam')
-            page.get_by_role('button', name='Практический зачёт').click()
+            page.get_by_role('button', name='УГАДАЙ ПРЕПАРАТ', exact=True).click()
+            assert histology_access_requests >= 2
+            page.get_by_role('button', name=re.compile('Практический зачёт')).click()
             page.get_by_role('button', name='Показать ответ').click()
             before = client.get(gateway_url+'/api/v1/histology/exam/stats', headers=headers).json()['attempts']
             page.get_by_role('button', name='Узнал', exact=True).evaluate('(button) => {button.click(); button.click();}')
@@ -50,11 +64,11 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
             after = client.get(gateway_url+'/api/v1/histology/exam/stats', headers=headers).json()['attempts']
             assert after == before + 1, (before, after)
             page.goto(base + '/#/tests/anatomy')
-            page.get_by_role('button', name=__import__('re').compile('Продолжить ·')).click()
+            page.get_by_role('button', name=re.compile('Продолжить ·')).click()
             page.get_by_role('radio').first.click()
-            page.get_by_role('button', name='Следующий вопрос').wait_for()
+            page.get_by_role('button', name='Следующий вопрос', exact=True).wait_for()
             page.reload()
-            page.get_by_role('button', name=__import__('re').compile('Продолжить ·')).click()
+            page.get_by_role('button', name=re.compile('Продолжить ·')).click()
             active = client.get(gateway_url+'/api/v1/anatomy/exam/runs/active', headers=headers).json()
             assert active['answered'] == 2, active
             assert not errors, errors
@@ -62,4 +76,5 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
     finally:
         server.shutdown()
         server.server_close()
-    return {'browser_histology_duplicate_click': True, 'browser_anatomy_resume': True, 'browser_runtime_errors': []}
+    return {'browser_histology_duplicate_click': True, 'browser_anatomy_resume': True,
+            'browser_read_recovers_after_502': True, 'browser_runtime_errors': []}

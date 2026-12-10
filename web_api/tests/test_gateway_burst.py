@@ -8,6 +8,34 @@ import pytest
 from web_api.sync_transport import BotGateway
 
 
+@pytest.mark.asyncio
+async def test_read_recovers_through_owner_handoff_without_replaying_checkout(monkeypatch):
+    monkeypatch.setattr('web_api.sync_transport.HANDOFF_RETRY_DELAYS', (.001, .001))
+    calls = Counter()
+
+    async def owner(request):
+        calls[request.url.path] += 1
+        if request.url.path.endswith('/catalog'):
+            if calls[request.url.path] == 1:
+                raise httpx.ConnectError('owner is starting', request=request)
+            if calls[request.url.path] == 2:
+                return httpx.Response(502)
+            return httpx.Response(200, json={'ready': True})
+        if request.url.path.endswith('/maintenance'):
+            return httpx.Response(503, headers={'X-Content-Type-Options': 'nosniff'})
+        raise httpx.RemoteProtocolError('checkout may have been accepted', request=request)
+
+    gateway = BotGateway(unexpected_fallback, 'http://owner.test', 'synthetic-owner-secret')
+    async with httpx.AsyncClient(transport=httpx.MockTransport(owner)) as upstream:
+        gateway._client = upstream
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway), base_url='http://gateway.test') as client:
+            assert (await client.get('/api/v1/subscriptions/catalog')).json() == {'ready': True}
+            assert (await client.get('/api/v1/maintenance')).status_code == 503
+            assert (await client.post('/api/v1/subscriptions/sbp', json={'tier': 24})).status_code == 503
+    assert calls == {'/api/v1/subscriptions/catalog': 3, '/api/v1/maintenance': 1, '/api/v1/subscriptions/sbp': 1}
+    assert gateway._active == gateway._waiting == 0
+
+
 async def unexpected_fallback(scope, receive, send):
     raise AssertionError('An API request must not reach local fallback')
 

@@ -450,9 +450,7 @@ export function AnatomyExamPage() {
         <button type="button" className={styles.primaryButton} onClick={nextQuestion}>
           {index + 1 >= questions.length && answeredCount >= questions.length
             ? "Показать результат"
-            : index + 1 === answeredCount && answeredCount < questions.length
-              ? "Вернуться к текущему вопросу"
-              : "Следующий вопрос"}
+            : "Следующий вопрос"}
           <Icon icon={ArrowRight} size={18} />
         </button>
       )}
