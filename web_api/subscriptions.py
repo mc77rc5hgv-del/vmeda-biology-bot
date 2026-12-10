@@ -65,9 +65,11 @@ def invoice_fields(tb, user_id, tier_id, subject, *, prefix=PREFIX, amount=None)
         raise ValueError('Не удалось подготовить счёт')
     name = cfg['short']
     subject_line = f' — {SUBJECTS[subject]}' if subject else ''
+    credit_line = ' Включает подготовку к зачёту по биохимии.' if tier_id in tb.access.BIOCHEMISTRY_CREDIT_TIER_IDS else ''
     return payment_id, {
         'title': name[:32],
-        'description': (f'VMEDA: {cfg["title"]}{subject_line}. Доступ откроется после подтверждения оплаты Telegram.')[:255],
+        'description': (f'VMEDA: {cfg["title"]}{subject_line}.{credit_line} '
+                        'Доступ откроется после подтверждения оплаты Telegram.')[:255],
         'payload': payload, 'provider_token': '', 'currency': 'XTR',
         'prices': [{'label': name[:32], 'amount': price}],
     }

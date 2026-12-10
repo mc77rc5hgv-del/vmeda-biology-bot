@@ -658,23 +658,25 @@ async def cb_admin_announce_study(callback: CallbackQuery):
 
 @router.callback_query(F.data == "admin_announce_exam_updates")
 async def cb_admin_announce_exam_updates(callback: CallbackQuery):
+    from services.access import BIOCHEMISTRY_CREDIT_BENEFIT, WINTER_TIER_ID
     from services.admin_broadcast import preview_text_preset
 
     text = (
-        "<b>Гистология и анатомия к зимней сессии</b>\n\n"
+        "<b>Анатомия, гистология и биохимия к зимней сессии</b>\n\n"
         "<b>Гистология</b>\n"
         "50 препаратов с протоколами и тренажёр «Угадай препарат». "
         "518 тестовых вопросов с пояснениями и 100 ответов по теории.\n\n"
         "<b>Анатомия</b>\n"
         "1 073 вопроса по темам. Возвращайся к своим ответам, разбирай ошибки "
         "и запоминай, почему верный вариант подходит.\n\n"
+        f"<b>Зачёт по биохимии</b>\n{BIOCHEMISTRY_CREDIT_BENEFIT}\n\n"
         "<b>Зимняя сессия · 2 курс</b>\n"
-        "Анатомия и гистология в одной подписке до конца февраля."
+        "Анатомия, гистология и подготовка к зачёту по биохимии до конца февраля."
     )
     builder = InlineKeyboardBuilder()
     builder.button(text="Гистология · экзамен", callback_data="histology_exam")
     builder.button(text="Анатомия · тесты", callback_data="anatomy_exam_test_menu")
-    builder.button(text="Зимняя сессия подписка", callback_data="sub_tier:24")
+    builder.button(text="Зимняя сессия подписка", callback_data=f"sub_tier:{WINTER_TIER_ID}")
     builder.adjust(1)
     await preview_text_preset(tb, callback, lambda: text, builder.as_markup)
 

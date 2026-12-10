@@ -25,7 +25,7 @@ class InvoiceRequest(BaseModel):
     subject: str | None = None
 
 
-def _plan_subjects(cfg):
+def _plan_subjects(cfg, *, biochemistry_credit=False):
     if subject := cfg.get('fixed_subject'):
         return [subject]
     subjects = list(SUBJECTS) if cfg.get('first_year_access', True) else []
@@ -34,6 +34,8 @@ def _plan_subjects(cfg):
         subjects.append('histology')
     if cfg.get('anatomy') or cfg.get('scope') == 'all':
         subjects.append('anatomy')
+    if biochemistry_credit:
+        subjects.append('biochemistry')
     return subjects
 
 
@@ -56,7 +58,8 @@ def _catalog(tb, user_id):
                       'benefits': cfg.get('benefits', []), 'badge': cfg.get('badge'), 'featured': cfg.get('featured', False),
                       'ai_limit': cfg.get('ai_limit'), 'ai_period': cfg.get('ai_limit_type'),
                       'courses': [course for course, name in [(1, 'year1'), (2, 'year2')] if tier_id in tb._course_tier_ids(name)],
-                      'subjects': _plan_subjects(cfg), 'anatomy_tests': bool(cfg.get('anatomy') or cfg.get('fixed_subject') == tb.access.ANATOMY_TEST_SUBJECT),
+                      'subjects': _plan_subjects(cfg, biochemistry_credit=tier_id in tb.access.BIOCHEMISTRY_CREDIT_TIER_IDS),
+                      'anatomy_tests': bool(cfg.get('anatomy') or cfg.get('fixed_subject') == tb.access.ANATOMY_TEST_SUBJECT),
                       'subject_options': choices, 'unavailable_reason': reason, 'card_transfer_url': None})
     active = tb.has_active_subscription(user_id)
     sub = tb.get_subscription(user_id) if active else None

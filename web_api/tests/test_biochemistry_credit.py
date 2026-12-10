@@ -26,6 +26,7 @@ def test_credit_questions_and_all_schemes_open_through_real_api():
     questions = [question for topic in catalog["topics"] for question in topic["questions"]]
     assert catalog["question_count"] == 65
     assert [item["number"] for item in questions] == list(range(1, 66))
+    diagram_count = 0
     for item in questions:
         response = CLIENT.get(f"{QUESTIONS}/{item['number']}", headers=headers())
         assert response.status_code == 200
@@ -35,11 +36,13 @@ def test_credit_questions_and_all_schemes_open_through_real_api():
         assert 0 < len(bot_credit.answer_text(answer)) < 4096
         assert answer["diagrams"]
         for diagram in answer["diagrams"]:
+            diagram_count += 1
             photo = CLIENT.get(diagram["url"], headers=headers())
             assert photo.status_code == 200
             assert photo.headers["content-type"] == "image/jpeg"
             assert photo.content.startswith(b"\xff\xd8\xff")
             assert diagram["width"] > 0 and diagram["height"] > 0
+    assert diagram_count == 75
 
 
 def test_credit_rejects_unauthenticated_and_invalid_direct_links(monkeypatch):
@@ -51,6 +54,19 @@ def test_credit_rejects_unauthenticated_and_invalid_direct_links(monkeypatch):
     monkeypatch.setattr(tb, "dynamic_course_under_maintenance", lambda subject: subject == "biochemistry")
     for route in [QUESTIONS, f"{QUESTIONS}/1", diagram]:
         assert CLIENT.get(route, headers=headers()).status_code == 503
+
+
+def test_program_and_credit_pages_save_the_server_resume_position():
+    navigation = "/api/v1/learning/navigation"
+    subject = "/subjects/biochemistry"
+    for suffix in ["/program", "/credit", "/credit/tickets", "/credit/questions", "/credit/questions/65"]:
+        response = CLIENT.post(navigation, json={"path": subject + suffix}, headers=headers())
+        assert response.status_code == 200
+        assert response.json()["path"] == subject + suffix
+    for suffix in ["/credit/questions/0", "/credit/questions/66", "/credit/unknown"]:
+        assert CLIENT.post(navigation, json={"path": subject + suffix}, headers=headers()).status_code == 422
+    state = CLIENT.get("/api/v1/learning/state", headers=headers()).json()
+    assert state["last_step"]["path"] == subject + "/credit/questions/65"
 
 
 def test_telegram_credit_menu_tickets_program_and_answer(monkeypatch):
