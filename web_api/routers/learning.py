@@ -1,7 +1,10 @@
 import asyncio
 import os
+import re
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+
+from services.biochemistry_credit import catalog as biochemistry_credit_catalog
 
 from .. import learning
 from ..deps import get_current_user_id, get_fresh_bot_module
@@ -40,14 +43,17 @@ async def dashboard(user_id: int = Depends(get_current_user_id), tb=Depends(get_
 
 @router.post('/navigation')
 async def navigation(body: LearningNavigationRequest, user_id: int = Depends(get_current_user_id)):
-    import re
-    from fastapi import HTTPException
-    if not re.fullmatch(
+    match = re.fullmatch(
         r'/(?:subjects/[a-z_-]+(?:/sections/[\w-]+(?:/groups/[\w-]+)?)?|materials/[a-z_-]+/[\w-]+/[\w-]+'
+        r'|subjects/biochemistry/(?:program|credit(?:/(?:tickets|questions(?:/(?P<biochemistry_question>[1-9][0-9]*))?))?)'
         r'|tests/[a-z_-]+|histology/(?:diagnostics(?:/diagnostika_[1-5]/guess)?|specimens/[\w-]+'
         r'|exam(?:/(?:specimens|guess|tests(?:/[\w-]+)?|theory(?:/\d+)?))?))',
         body.path,
-    ):
+    )
+    if not match:
+        raise HTTPException(422, 'Некорректный учебный экран')
+    number = match['biochemistry_question']
+    if number is not None and int(number) > biochemistry_credit_catalog()['question_count']:
         raise HTTPException(422, 'Некорректный учебный экран')
     return await asyncio.to_thread(learning.set_navigation, user_id, body.path)
 

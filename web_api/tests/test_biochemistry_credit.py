@@ -56,6 +56,19 @@ def test_credit_rejects_unauthenticated_and_invalid_direct_links(monkeypatch):
         assert CLIENT.get(route, headers=headers()).status_code == 503
 
 
+def test_program_and_credit_pages_save_the_server_resume_position():
+    navigation = "/api/v1/learning/navigation"
+    subject = "/subjects/biochemistry"
+    for suffix in ["/program", "/credit", "/credit/tickets", "/credit/questions", "/credit/questions/65"]:
+        response = CLIENT.post(navigation, json={"path": subject + suffix}, headers=headers())
+        assert response.status_code == 200
+        assert response.json()["path"] == subject + suffix
+    for suffix in ["/credit/questions/0", "/credit/questions/66", "/credit/unknown"]:
+        assert CLIENT.post(navigation, json={"path": subject + suffix}, headers=headers()).status_code == 422
+    state = CLIENT.get("/api/v1/learning/state", headers=headers()).json()
+    assert state["last_step"]["path"] == subject + "/credit/questions/65"
+
+
 def test_telegram_credit_menu_tickets_program_and_answer(monkeypatch):
     index = next(i for i, subject in enumerate(tb.DYNAMIC_COURSES) if subject["id"] == "biochemistry")
     prefix = f"bio_credit:{index}"
