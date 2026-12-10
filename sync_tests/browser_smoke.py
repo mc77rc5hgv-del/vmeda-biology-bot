@@ -41,7 +41,7 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
                     return route.fulfill(status=204, headers=cors)
                 if request.method == 'GET' and path == '/api/v1/access/histology':
                     histology_access_requests += 1
-                    if histology_access_requests == 1:
+                    if histology_access_requests <= 2:
                         return route.fulfill(status=502, headers=cors)
                 response = client.request(request.method, gateway_url + path,
                                           headers={key: value for key, value in request.headers.items() if key.lower() not in {'host', 'origin', 'content-length'}},
@@ -55,7 +55,7 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(base + '/#/histology/exam')
             page.get_by_role('button', name='УГАДАЙ ПРЕПАРАТ', exact=True).click()
-            assert histology_access_requests >= 2
+            assert histology_access_requests >= 3
             page.get_by_role('button', name=re.compile('Практический зачёт')).click()
             page.get_by_role('button', name='Показать ответ').click()
             before = client.get(gateway_url+'/api/v1/histology/exam/stats', headers=headers).json()['attempts']
