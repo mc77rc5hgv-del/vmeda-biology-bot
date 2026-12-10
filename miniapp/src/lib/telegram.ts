@@ -192,9 +192,14 @@ export function useTelegramBackButton(onBack: (() => void) | null): void {
       return;
     }
     webApp.BackButton.show();
-    webApp.BackButton.onClick(onBack);
+    const handleBack = () => {
+      const viewer = document.querySelector<HTMLDialogElement>("dialog[data-telegram-back][open]");
+      if (viewer) viewer.close();
+      else onBack();
+    };
+    webApp.BackButton.onClick(handleBack);
     return () => {
-      webApp.BackButton.offClick(onBack);
+      webApp.BackButton.offClick(handleBack);
     };
   }, [onBack]);
 }
