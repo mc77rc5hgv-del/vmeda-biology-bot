@@ -37,27 +37,36 @@
   font-weight: var(--weight-semibold);
 }
 
-.backdrop {
+.viewer {
   position: fixed;
   inset: 0;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: max(18px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom));
-  background: rgb(2 8 20 / 96%);
-  backdrop-filter: blur(14px);
+  width: 100%;
+  height: min(100dvh, var(--tg-viewport-height, 100dvh));
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: calc(var(--safe-top, 0px) + 8px) calc(var(--safe-right, 0px) + 12px)
+    calc(var(--safe-bottom, 0px) + 12px) calc(var(--safe-left, 0px) + 12px);
+  overflow: hidden;
+  border: 0;
+  color: #fff;
+  background: #0d1421;
 }
 
-.closeButton {
-  position: fixed;
-  top: max(14px, env(safe-area-inset-top));
-  right: 14px;
-  z-index: 2;
+.viewer[open] {
   display: grid;
-  width: 42px;
-  height: 42px;
+  grid-template-rows: 44px minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 8px;
+}
+
+.viewer::backdrop { background: #0d1421; }
+
+.closeButton {
+  justify-self: end;
+  display: grid;
+  width: 44px;
+  height: 44px;
   padding: 0;
   color: #fff;
   font-size: 32px;
@@ -70,31 +79,29 @@
 }
 
 .fullImageViewport {
-  width: 100%;
-  max-height: calc(100dvh - 92px);
+  width: min(100%, 1200px);
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
 
+.imageCanvas {
+  display: grid;
+  place-items: center;
+  min-width: 100%;
+  min-height: 100%;
+}
+
 .fullImage {
   display: block;
-  width: min(100%, 1200px);
-  height: auto;
-  margin: 0 auto;
+  max-width: none;
   background: #fff;
-  border-radius: var(--radius-icon);
-  box-shadow: 0 20px 64px rgb(0 0 0 / 48%);
-  touch-action: pinch-zoom;
+  border-radius: 8px;
+  user-select: none;
 }
 
-.fullImageHint {
-  margin-top: 10px;
-  color: rgb(255 255 255 / 72%);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-}
-
-.zoomControls { display:flex; gap:12px; margin-top:12px; color:#fff; }
+.zoomControls { display:flex; gap:12px; color:#fff; }
 .zoomControls button { min-width:44px; min-height:44px; padding:8px 14px; background:#253043; color:#fff; border:1px solid #60718b; border-radius: var(--radius-icon); }
 .zoomControls button:disabled { opacity:.45; }
