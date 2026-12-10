@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+import os
+import time
 from concurrent.futures import Future
 from unittest.mock import AsyncMock, Mock
 
@@ -9,6 +11,24 @@ import pytest
 
 from services.stats_writer import StatsWriter
 from web_api.sync_transport import BotGateway
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Win32 file sharing and durable replacement')
+def test_windows_stats_commit_waits_for_a_reader(tmp_path):
+    path = tmp_path / 'stats.json'
+    path.write_text('{"total_users": [], "revision": 1}', encoding='utf-8')
+    data = {'total_users': {73}, 'revision': 2}
+    writer = StatsWriter(lambda: data, str(path), logging.getLogger(__name__))
+    try:
+        with path.open('rb') as previous:
+            barrier = writer.save()
+            time.sleep(.06)
+            assert not barrier.done()
+            assert json.load(previous)['revision'] == 1
+        barrier.result(timeout=3)
+        assert json.loads(path.read_text(encoding='utf-8')) == {'total_users': [73], 'revision': 2}
+    finally:
+        writer.executor.shutdown()
 
 
 def test_cancellation_race_does_not_lose_other_durability_confirmations(tmp_path):

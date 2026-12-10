@@ -6480,10 +6480,17 @@ AI_MAX_EMBEDDING_BUILD_ITEMS_PER_START = int(
     os.environ.get("AI_MAX_EMBEDDING_BUILD_ITEMS_PER_START", str(ai_rag.MAX_EMBEDDING_BUILD_ITEMS_PER_START))
 )
 
+
+async def refresh_bot_commands() -> None:
+    try:
+        await setup_bot_commands()
+    except Exception:
+        logger.exception("Не удалось обновить команды Telegram при запуске")
+
+
 async def main():
     logger.info("Бот запускается...")
     logger.info("Загружена статистика: %d пользователей", len(stats["total_users"]))
-    await setup_bot_commands()
     resume_battle_timer_if_needed()
     if AI_BUILD_EMBEDDINGS_ON_START:
         # Фоновой задачей, не блокируя polling — на первом прогоне подсчёт эмбеддингов всей базы
@@ -6501,9 +6508,13 @@ async def main():
     billing_task = start_billing(sys.modules[__name__])
     from services.offsite_backup import periodic
     backup_task = asyncio.create_task(periodic(sys.modules[__name__]), name='vmeda-offsite-backup')
+    commands_task = asyncio.create_task(refresh_bot_commands(), name='vmeda-telegram-commands')
     try:
         await dp.start_polling(bot)
     finally:
+        commands_task.cancel()
+        await asyncio.gather(commands_task, return_exceptions=True)
+        await stop_optional_api(sync_server)
         backup_task.cancel()
         await asyncio.gather(backup_task, return_exceptions=True)
         if billing_task:
@@ -6512,7 +6523,6 @@ async def main():
                 await billing_task
             except asyncio.CancelledError:
                 pass
-        await stop_optional_api(sync_server)
         await _stats_writer.flush()
         _stats_executor.shutdown(wait=True)
 

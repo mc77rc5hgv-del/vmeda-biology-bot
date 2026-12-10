@@ -14,6 +14,8 @@ HOP_HEADERS = {
     b'connection', b'keep-alive', b'proxy-authenticate', b'proxy-authorization',
     b'te', b'trailer', b'transfer-encoding', b'upgrade', b'host',
 }
+HANDOFF_RETRY_DELAYS = (.15, .35, .7, 1.3, 1.5)
+HANDOFF_STATUSES = {502, 503, 504}
 
 
 class BotGateway:
@@ -48,6 +50,27 @@ class BotGateway:
             await self._slots.acquire()
         self._active += 1
         return True
+
+    async def _send_to_owner(self, method, url, headers, body):
+        delays = HANDOFF_RETRY_DELAYS if method in ('GET', 'HEAD') else ()
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + sum(delays) + .5
+        for delay in (*delays, None):
+            request = self._client.build_request(method, url, headers=headers, content=body)
+            try:
+                response = await self._client.send(request, stream=True)
+            except (httpx.NetworkError, httpx.RemoteProtocolError, httpx.TimeoutException):
+                if delay is None or clock() + delay >= deadline:
+                    raise
+            else:
+                # Application-level 503s (maintenance, throttling) must be visible to the client.
+                unavailable = response.status_code in HANDOFF_STATUSES and (
+                    response.status_code != 503 or 'x-content-type-options' not in response.headers
+                )
+                if not unavailable or delay is None or clock() + delay >= deadline:
+                    return response
+                await response.aclose()
+            await asyncio.sleep(delay)
 
     async def __call__(self, scope, receive, send):
         if scope['type'] == 'lifespan':
@@ -93,9 +116,8 @@ class BotGateway:
             url = self.url + path + (('?' + query.decode('ascii')) if query else '')
             if self._client is None:
                 self._client = httpx.AsyncClient(timeout=httpx.Timeout(75, connect=5, pool=5), trust_env=False, limits=httpx.Limits(max_connections=64, max_keepalive_connections=32))
-            request = self._client.build_request(scope['method'], url, headers=headers, content=b''.join(chunks))
             try:
-                upstream = await self._client.send(request, stream=True)
+                upstream = await self._send_to_owner(scope['method'], url, headers, b''.join(chunks))
             except httpx.HTTPError:
                 self.failures += 1
                 return await JSONResponse({'detail': 'Связь с ботом временно недоступна. Проверь историю оплаты перед повтором.'}, status_code=503, headers={'Cache-Control': 'no-store'})(scope, receive, send)
@@ -117,7 +139,7 @@ class BotGateway:
                         self.failures += 1
             finally:
                 # Cleanup errors and client cancellation must never consume a slot
-                # permanently. Do not replay requests, especially payment POSTs.
+                # permanently. Do not replay POSTs, especially payments.
                 if admitted:
                     self._active -= 1
                     self._slots.release()
