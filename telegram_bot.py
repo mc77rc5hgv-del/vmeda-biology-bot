@@ -1404,6 +1404,9 @@ def get_subscription_announcement_text() -> str:
         f"к бесплатному доступу за {REFERRAL_FULL_ACCESS_THRESHOLD} рефералов в месяц теперь можно "
         "открыть доступ сразу оплатой:\n\n"
         f"{tier_lines}\n\n"
+        "<b>Зачёт по биохимии</b> входит в «Зимнюю сессию», «До конца второго курса», "
+        "«VMedA MAX — 2 года» и «Всю академию». "
+        f"{access.BIOCHEMISTRY_CREDIT_BENEFIT}\n\n"
         "После оплаты правило с рефералами для тебя больше не действует — доступ "
         "открывается сразу и держится всё оплаченное время.\n\n"
         "Загляни в «💎 Подписка» в главном меню, чтобы посмотреть плюсы каждого тарифа 👇"
@@ -3894,9 +3897,11 @@ def get_my_subscription_status_block(user_id: int) -> str:
         return ""
     cfg = SUBSCRIPTION_TIERS.get(sub["tier"], {})
     scope_label = get_subscription_scope_label(sub)
+    credit = f"🧪 {access.BIOCHEMISTRY_CREDIT_SUMMARY}.\n" if sub["tier"] in access.BIOCHEMISTRY_CREDIT_TIER_IDS else ""
     return (
         f"✅ У тебя активна подписка «{cfg.get('title', '')}»\n"
-        f"Доступ {scope_label} — {format_subscription_expiry(sub['expires'])}.\n\n"
+        f"Доступ {scope_label} — {format_subscription_expiry(sub['expires'])}.\n"
+        f"{credit}\n"
     )
 
 def _next_upsell_tier_id(tier_id: int) -> int | None:
@@ -3966,6 +3971,8 @@ def get_subscription_menu_text(user_id: int) -> str:
             lines.append(f"<b>{cfg['badge']}</b>")
         lines.append(f"{cfg['emoji']} <b>{cfg['title']}</b> — {get_tier_price_line(cfg)}")
         lines.append(f"• {cfg['benefits'][0]}")
+        if tier_id in access.BIOCHEMISTRY_CREDIT_TIER_IDS:
+            lines.append(f"• {access.BIOCHEMISTRY_CREDIT_SUMMARY}")
         lines.append("")
     lines.append(
         "👆 Полное описание каждого тарифа — при выборе ниже.\n\n"

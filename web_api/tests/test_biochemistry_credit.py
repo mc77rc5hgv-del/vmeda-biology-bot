@@ -26,6 +26,7 @@ def test_credit_questions_and_all_schemes_open_through_real_api():
     questions = [question for topic in catalog["topics"] for question in topic["questions"]]
     assert catalog["question_count"] == 65
     assert [item["number"] for item in questions] == list(range(1, 66))
+    diagram_count = 0
     for item in questions:
         response = CLIENT.get(f"{QUESTIONS}/{item['number']}", headers=headers())
         assert response.status_code == 200
@@ -35,11 +36,13 @@ def test_credit_questions_and_all_schemes_open_through_real_api():
         assert 0 < len(bot_credit.answer_text(answer)) < 4096
         assert answer["diagrams"]
         for diagram in answer["diagrams"]:
+            diagram_count += 1
             photo = CLIENT.get(diagram["url"], headers=headers())
             assert photo.status_code == 200
             assert photo.headers["content-type"] == "image/jpeg"
             assert photo.content.startswith(b"\xff\xd8\xff")
             assert diagram["width"] > 0 and diagram["height"] > 0
+    assert diagram_count == 75
 
 
 def test_credit_rejects_unauthenticated_and_invalid_direct_links(monkeypatch):

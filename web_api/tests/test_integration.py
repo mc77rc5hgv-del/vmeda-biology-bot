@@ -172,6 +172,9 @@ def test_subscription_storefront_and_invoice_are_server_authoritative():
         premium = next(plan for plan in catalog['plans'] if plan['id'] == 26)
         assert premium['price_rub'] == premium['price_stars'] == 1290 and premium['featured']
         assert any('225 запросов в месяц' in benefit for benefit in premium['benefits'])
+        credit_tiers = {24, 26, 27, 28}
+        assert {plan['id'] for plan in catalog['plans'] if 'biochemistry' in plan['subjects']} == credit_tiers
+        assert {plan['id'] for plan in catalog['plans'] if tb.access.BIOCHEMISTRY_CREDIT_BENEFIT in plan['benefits']} == credit_tiers
         assert client.post('/api/v1/subscriptions/invoice', json={'tier_id': 21, 'price_stars': 1}).status_code == 422
         assert client.post('/api/v1/subscriptions/invoice', json={'tier_id': 21, 'user_id': uid + 1}).status_code == 422
         for body in ({'tier_id': 1}, {'tier_id': 23}, {'tier_id': 29}, {'tier_id': 30}, {'tier_id': 20}, {'tier_id': 20, 'subject': 'anatomy'}):
@@ -185,13 +188,14 @@ def test_subscription_storefront_and_invoice_are_server_authoritative():
         assert args['currency'] == 'XTR' and args['provider_token'] == ''
         assert args['prices'][0].amount == signed['amount']
         assert client.get('/api/v1/subscriptions/payments/' + created.json()['payment_id']).json()['status'] == 'processing'
-        for tier, price in [(31, 149), (32, 449), (24, 599), (26, 1290)]:
+        for tier, price in [(31, 149), (32, 449), (24, 599), (26, 1290), (27, 1690), (28, 3899)]:
             with patch('services.access.time.time', return_value=tb.NOV_1_2026_CUTOFF + 86400):
                 response = client.post('/api/v1/subscriptions/invoice', json={'tier_id': tier})
             assert response.status_code == 200, response.text
             fields = tb.bot.create_invoice_link.call_args.kwargs
             assert 1 <= len(fields['title']) <= 32
             assert 1 <= len(fields['description']) <= 255
+            assert ('зачёту по биохимии' in fields['description']) == (tier in credit_tiers)
             assert 1 <= len(fields['payload'].encode()) <= 128
             assert fields['prices'][0].amount == response.json()['price_stars'] == price
         from aiogram.exceptions import TelegramNetworkError
