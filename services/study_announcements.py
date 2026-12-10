@@ -8,6 +8,7 @@ from services.access import (
     BIOCHEMISTRY_CREDIT_BENEFIT,
     SUBSCRIPTION_TIERS,
     WINTER_TIER_ID,
+    discount_price,
 )
 from services.content_access import EXAM_TRIAL_HOURS
 
@@ -26,6 +27,36 @@ QUICK_ACTIONS = {
 
 def offer_prices():
     return tuple(SUBSCRIPTION_TIERS[tier_id]['price_stars'] for tier_id in OFFER_TIER_IDS)
+
+
+def anatomy_test_campaign_text():
+    return (
+        '🦴 <b>Экзаменационные тесты по анатомии — уже на этой неделе!</b>\n'
+        '<i>Самое время подготовиться.</i>\n\n'
+        'Открой доступ по тарифу или пригласи <b>двух друзей</b> в бот — '
+        'и занимайся бесплатно.\n\n'
+        '🔥 <b>Только 24 часа после запуска рассылки: −10% на все тарифы</b> '
+        'в боте и Mini App. Скидка применится при оплате автоматически.\n\n'
+        '🧪 Вопросы и ответы к зачёту по биохимии уже доступны; '
+        'раздел с билетами пока готовится к публикации.\n\n'
+        '<i>Выбирай тариф ниже 👇</i>'
+    )
+
+
+def anatomy_test_campaign_keyboard():
+    builder = InlineKeyboardBuilder()
+    labels = (
+        ('🦴 Тесты по анатомии', 'тесты', None),
+        ('🔬 Анатомия + гистология', 'комплект', 'success'),
+        ('📚 Зимняя сессия', 'сессия', None),
+        ('👑 ЛУЧШИЙ ВЫБОР · до конца 2 курса', 'весь-курс', 'primary'),
+    )
+    for (label, action, style), tier_id in zip(labels, OFFER_TIER_IDS, strict=True):
+        price = SUBSCRIPTION_TIERS[tier_id]['price_rub']
+        builder.button(text=f'{label} · {price}→{discount_price(price)} ₽',
+                       callback_data=QUICK_ACTIONS[action], style=style)
+    builder.button(text='👥 Пригласить двух друзей', callback_data='referral_info')
+    return builder.adjust(1).as_markup()
 
 
 def subscription_text():

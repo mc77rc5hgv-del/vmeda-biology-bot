@@ -971,12 +971,11 @@ DISCOUNT_PROMO_TIER_IDS = (21, 26)  # какие тарифы предлагаю
 def get_discount_promo_broadcast_text() -> str:
     t21, t26 = (SUBSCRIPTION_TIERS[t] for t in DISCOUNT_PROMO_TIER_IDS)
     return (
-        f"🔥 <b>Скидка {int(DISCOUNT_RATE * 100)}% специально для тебя!</b>\n{DIVIDER}\n\n"
-        "Ты ещё не пригласил друзей и пока не открыл доступ к боту — специально для тебя разовая "
-        f"скидка {int(DISCOUNT_RATE * 100)}% на два самых выгодных тарифа:\n\n"
+        f"🔥 <b>Скидка {int(DISCOUNT_RATE * 100)}% на все тарифы — 24 часа!</b>\n{DIVIDER}\n\n"
+        "Вот два варианта для начала; остальные тарифы тоже участвуют:\n\n"
         f"{t21['emoji']} «{t21['title']}» — <s>{t21['price_stars']}⭐</s> <b>{discount_price(t21['price_stars'])}⭐</b>\n"
         f"{t26['emoji']} «{t26['title']}» — <s>{t26['price_stars']}⭐</s> <b>{discount_price(t26['price_stars'])}⭐</b>\n\n"
-        "Жми на кнопку ниже, чтобы забрать скидку — предложение разовое!"
+        "Жми на кнопку ниже или выбирай любой тариф в разделе подписок. Скидка применится автоматически."
     )
 
 def get_discount_promo_broadcast_keyboard():
@@ -3944,6 +3943,9 @@ def get_tier_upsell_keyboard(tier_id: int):
 
 def get_subscription_menu_text(user_id: int) -> str:
     lines = [f"💎 <b>Подписка без рефералов</b>\n{DIVIDER}\n"]
+    if access.subscription_sale_active():
+        until = datetime.fromtimestamp(access.subscription_sale_until(), APP_TIMEZONE).strftime('%d.%m в %H:%M')
+        lines.append(f"🔥 <b>−10% на все тарифы до {until} МСК.</b> Цены ниже уже со скидкой.\n")
     lines.append(
         "⚠️ Разработка и содержание бота требуют серьёзных затрат — поэтому в дополнение "
         "к бесплатному доступу за рефералов мы вынуждены были добавить платные подписки. "
@@ -3960,13 +3962,14 @@ def get_subscription_menu_text(user_id: int) -> str:
     lines.append(
         "Выбери тариф, чтобы открыть нужные разделы без рефералов:\n\n"
     )
-    best21, best26 = SUBSCRIPTION_TIERS[21], SUBSCRIPTION_TIERS[26]
+    best21, best26 = _subscription_quote(21, user_id), _subscription_quote(26, user_id)
     lines.append(
         "🏆 <b>ТОП-2 предложения:</b>\n"
         f"👉 «{best21['emoji']} {best21['title']}» — {best21['price_stars']}⭐, "
         f"или «{best26['emoji']} {best26['title']}» — {best26['price_stars']}⭐ — закрывает всё сразу! 🔥\n"
     )
-    for tier_id, cfg in sorted_active_tiers():
+    for tier_id, _ in sorted_active_tiers():
+        cfg = _subscription_quote(tier_id, user_id)
         if cfg.get("badge"):
             lines.append(f"<b>{cfg['badge']}</b>")
         lines.append(f"{cfg['emoji']} <b>{cfg['title']}</b> — {get_tier_price_line(cfg)}")
@@ -3980,9 +3983,10 @@ def get_subscription_menu_text(user_id: int) -> str:
     )
     return "\n".join(lines)
 
-def get_subscription_menu_keyboard():
+def get_subscription_menu_keyboard(user_id: int | None = None):
     builder = InlineKeyboardBuilder()
-    for tier_id, cfg in sorted_active_tiers():
+    for tier_id, _ in sorted_active_tiers():
+        cfg = _subscription_quote(tier_id, user_id)
         badge = f"{cfg['badge']} — " if cfg.get("badge") else ""
         builder.button(
             text=f"{badge}{cfg['emoji']} {cfg['short']} — {cfg['price_stars']}⭐",
@@ -4021,6 +4025,9 @@ def _course_tier_ids(course: str) -> tuple[int, ...]:
 
 def get_subscription_course_picker_text(user_id: int) -> str:
     lines = [f"💎 <b>Подписка без рефералов</b>\n{DIVIDER}\n"]
+    if access.subscription_sale_active():
+        until = datetime.fromtimestamp(access.subscription_sale_until(), APP_TIMEZONE).strftime('%d.%m в %H:%M')
+        lines.append(f"🔥 <b>−10% на все тарифы до {until} МСК.</b> Цена уже снижена в оплате СБП и Stars.\n")
     status = get_my_subscription_status_block(user_id)
     if status:
         lines.append(status)
@@ -4044,6 +4051,9 @@ def get_subscription_course_picker_keyboard():
 
 def get_subscription_course_tiers_text(user_id: int, course: str) -> str:
     lines = [f"💎 <b>Подписка — {_COURSE_TITLES.get(course, course)}</b>\n{DIVIDER}\n"]
+    if access.subscription_sale_active():
+        until = datetime.fromtimestamp(access.subscription_sale_until(), APP_TIMEZONE).strftime('%d.%m в %H:%M')
+        lines.append(f"🔥 <b>−10% до {until} МСК.</b> Цены ниже уже со скидкой.\n")
     status = get_my_subscription_status_block(user_id)
     if status:
         lines.append(status)
@@ -4075,6 +4085,7 @@ def get_subscription_course_tiers_keyboard(course: str, user_id: int | None = No
 
 def _subscription_quote(tier_id: int, user_id: int | None) -> dict:
     return {**SUBSCRIPTION_TIERS[tier_id],
+            "regular_price_stars": SUBSCRIPTION_TIERS[tier_id]["price_stars"],
             "price_rub": access.subscription_price(user_id, tier_id, "rubles"),
             "price_stars": access.subscription_price(user_id, tier_id, "stars")}
 
@@ -4090,7 +4101,9 @@ def get_sub_tier_text(tier_id: int, user_id: int | None = None) -> str:
     for b in cfg["benefits"]:
         lines.append(f"• {b}")
     lines.append(f"\nЦена: {get_tier_price_line(cfg)}")
-    if cfg["price_stars"] != SUBSCRIPTION_TIERS[tier_id]["price_stars"]:
+    sale_price = (discount_price(cfg['regular_price_stars']) if access.subscription_sale_active()
+                  else cfg['regular_price_stars'])
+    if cfg["price_stars"] != sale_price:
         lines.append("Стоимость недельного доступа зачтена при оплате в той же валюте.")
     if upsell := get_tier_upsell_text(tier_id):
         lines.append("\n" + upsell.lstrip("\n"))
@@ -4231,7 +4244,7 @@ async def cb_subscription_all_tiers(callback: CallbackQuery):
         callback.message,
         get_subscription_menu_text(callback.from_user.id),
         parse_mode="HTML",
-        reply_markup=get_subscription_menu_keyboard(),
+        reply_markup=get_subscription_menu_keyboard(callback.from_user.id),
         disable_web_page_preview=True,
     )
 
@@ -4462,6 +4475,9 @@ async def cb_buy_sub_rubles_subj(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("sub_discount:"))
 async def cb_sub_discount(callback: CallbackQuery):
+    if not access.subscription_sale_active():
+        await callback.answer("Скидка закончилась. Актуальные цены — в разделе подписок.", show_alert=True)
+        return
     tier_id = int(callback.data.split(":")[1])
     cfg = SUBSCRIPTION_TIERS.get(tier_id)
     if not cfg or cfg.get("subject_choice_required"):
@@ -4480,6 +4496,9 @@ async def cb_sub_discount(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("buy_sub_stars_discount:"))
 async def cb_buy_sub_stars_discount(callback: CallbackQuery):
+    if not access.subscription_sale_active():
+        await callback.answer("Скидка закончилась. Открой подписки для актуальной цены.", show_alert=True)
+        return
     tier_id = int(callback.data.split(":")[1])
     if tier_id not in SUBSCRIPTION_TIERS:
         await callback.answer("Тариф не найден", show_alert=True)

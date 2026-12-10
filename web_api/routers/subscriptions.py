@@ -52,8 +52,12 @@ def _catalog(tb, user_id):
             None if any(not choice['unavailable_reason'] for choice in choices) else choices[0]['unavailable_reason'])
         price_rub = tb.access.subscription_price(user_id, tier_id, 'rubles')
         price_stars = tb.access.subscription_price(user_id, tier_id, 'stars')
+        sale_rub = tb.access.discount_price(cfg['price_rub']) if tb.access.subscription_sale_active() else cfg['price_rub']
+        sale_stars = tb.access.discount_price(cfg['price_stars']) if tb.access.subscription_sale_active() else cfg['price_stars']
+        credit_rub, credit_stars = sale_rub - price_rub, sale_stars - price_stars
         plans.append({'id': tier_id, 'title': cfg['title'], 'short': cfg['short'], 'price_stars': price_stars, 'price_rub': price_rub,
-                      'upgrade_credit_rub': cfg['price_rub'] - price_rub, 'upgrade_credit_stars': cfg['price_stars'] - price_stars,
+                      'regular_price_rub': cfg['price_rub'] - credit_rub, 'regular_price_stars': cfg['price_stars'] - credit_stars,
+                      'upgrade_credit_rub': credit_rub, 'upgrade_credit_stars': credit_stars,
                       'duration_days': cfg.get('duration_days'), 'expires_at': iso(cfg.get('expires_at')),
                       'benefits': cfg.get('benefits', []), 'badge': cfg.get('badge'), 'featured': cfg.get('featured', False),
                       'ai_limit': cfg.get('ai_limit'), 'ai_period': cfg.get('ai_limit_type'),
@@ -66,7 +70,9 @@ def _catalog(tb, user_id):
     cfg = tb.SUBSCRIPTION_TIERS.get(sub.get('tier'), {}) if sub else {}
     unlimited = has_test_access(tb, user_id) or tb.has_unlimited_ai(user_id)
     limit_type, limit = tb._sub_ai_plan(user_id)
-    return {'plans': plans, 'sbp_available': available(tb), 'current': {'active': active, 'tier_id': sub.get('tier') if sub else None,
+    return {'plans': plans, 'sbp_available': available(tb),
+            'sale_until': iso(tb.access.subscription_sale_until()) if tb.access.subscription_sale_active() else None,
+            'current': {'active': active, 'tier_id': sub.get('tier') if sub else None,
             'title': cfg.get('title'), 'expires_at': iso(sub.get('expires')) if sub else None,
             'restricted_subject': sub.get('restricted_subject') if sub else None,
             'benefits': cfg.get('benefits', []), 'ai_remaining': None if unlimited else tb.ai_requests_left(user_id),
