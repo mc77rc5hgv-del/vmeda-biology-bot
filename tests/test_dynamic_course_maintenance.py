@@ -46,7 +46,12 @@ async def main():
     biochemistry = FakeCallback(f"dyn_c:{biochemistry_index}")
     await tb.cb_dynamic_course(biochemistry)
     assert biochemistry.answers[-1][1].get("show_alert") is not True
-    assert "Полный практикум ВМедА" in biochemistry.message.edits[-1][0]
+    assert {"Программа", "Зачёт"} <= set(button_texts(biochemistry.message.edits[-1][1]["reply_markup"]))
+
+    program = FakeCallback(f"dyn_p:{biochemistry_index}")
+    await tb.cb_dynamic_course(program)
+    assert program.answers[-1][1].get("show_alert") is not True
+    assert "Полный практикум ВМедА" in program.message.edits[-1][0]
 
     for course_id in maintenance:
         index = next(i for i, course in enumerate(tb.DYNAMIC_COURSES) if course["id"] == course_id)
