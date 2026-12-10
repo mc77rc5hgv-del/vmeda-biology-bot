@@ -175,6 +175,7 @@ def get_admin_battle_text() -> str:
 def get_admin_announcements_keyboard(back_callback: str = "admin_panel"):
     """Шаблоны анонсов и создание рассылки. Кнопка «Назад» учитывает роль админа."""
     builder = InlineKeyboardBuilder()
+    builder.button(text="🔥 Анонс тестов по анатомии · скидка 24 часа", callback_data="admin_announce_anatomy_campaign")
     builder.button(text="💎 Подписки для 2 курса", callback_data="admin_announce_study_offers")
     builder.button(text=f"🎁 Анатомия и гистология · {tb.EXAM_TRIAL_HOURS} часов", callback_data="admin_announce_study_trial")
     if back_callback == "admin_panel":
@@ -635,12 +636,16 @@ async def cb_admin_announcements_menu(callback: CallbackQuery):
         reply_markup=get_admin_announcements_keyboard(back_callback)
     )
 
-@router.callback_query(F.data.in_({"admin_announce_study_offers", "admin_announce_study_trial"}))
+@router.callback_query(F.data.in_({"admin_announce_anatomy_campaign", "admin_announce_study_offers", "admin_announce_study_trial"}))
 async def cb_admin_announce_study(callback: CallbackQuery):
     from services import study_announcements
     from services.admin_broadcast import preview_text_preset
 
-    if callback.data == "admin_announce_study_offers":
+    campaign = callback.data == "admin_announce_anatomy_campaign"
+    if campaign:
+        text = study_announcements.anatomy_test_campaign_text
+        keyboard = study_announcements.anatomy_test_campaign_keyboard
+    elif callback.data == "admin_announce_study_offers":
         text = study_announcements.subscription_text
         keyboard = study_announcements.subscription_keyboard
     else:
@@ -653,7 +658,8 @@ async def cb_admin_announce_study(callback: CallbackQuery):
             markup.inline_keyboard.extend(tb.get_miniapp_keyboard().inline_keyboard)
         return markup
 
-    await preview_text_preset(tb, callback, text, keyboard_with_miniapp)
+    await preview_text_preset(tb, callback, text, keyboard_with_miniapp,
+                              activates_subscription_sale=campaign)
 
 
 @router.callback_query(F.data == "admin_announce_exam_updates")
@@ -1121,6 +1127,20 @@ async def cb_admin_discount_promo_go(callback: CallbackQuery):
     cohort = tb.get_below_threshold_users()
     if not cohort:
         await callback.answer("Сейчас нет пользователей без бесплатного доступа", show_alert=True)
+        return
+    import asyncio
+    import time
+
+    previous = tb.stats.get('subscription_sale_until')
+    tb.stats['subscription_sale_until'] = time.time() + 24 * 60 * 60
+    try:
+        await asyncio.wrap_future(tb.save_stats())
+    except Exception:
+        if previous is None:
+            tb.stats.pop('subscription_sale_until', None)
+        else:
+            tb.stats['subscription_sale_until'] = previous
+        await callback.answer("Не удалось сохранить скидку. Рассылка не запущена.", show_alert=True)
         return
     await callback.answer("📣 Рассылка запущена!", show_alert=True)
     tb.stats["broadcast_count"] = tb.stats.get("broadcast_count", 0) + 1

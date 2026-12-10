@@ -1,6 +1,7 @@
 """Financial integration and crash recovery on isolated storage, never real bank charges."""
 import asyncio
 import copy
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -41,6 +42,27 @@ def paid(row, **changes):
     result = VerifiedPayment('codeepay', 'charge-' + row['id'], row['provider_id'], row['id'], row['amount_minor'], 'RUB', PaymentStatus.PAID,
                              {'proof': row['proof'], 'net_minor': row['amount_minor'] * 95 // 100, 'fee_minor': row['amount_minor'] * 5 // 100})
     return replace(result, **changes)
+
+
+@pytest.mark.asyncio
+async def test_anatomy_campaign_quote_matches_catalog_stars_and_sbp(service):
+    from web_api.routers.subscriptions import _catalog
+    from web_api.subscriptions import invoice_fields
+
+    tb = service.tb
+    user_id = 777123
+    tb.stats['subscription_sale_until'] = time.time() + 86400
+    catalog = _catalog(tb, user_id)
+    assert catalog['sale_until']
+    for tier_id, price in ((31, 134), (32, 404), (24, 539), (26, 1161)):
+        plan = next(item for item in catalog['plans'] if item['id'] == tier_id)
+        assert plan['price_rub'] == plan['price_stars'] == price
+        assert plan['regular_price_rub'] == tb.SUBSCRIPTION_TIERS[tier_id]['price_rub']
+        _, invoice = invoice_fields(tb, user_id, tier_id, None)
+        assert invoice['prices'][0]['amount'] == price
+        row = await service.checkout(user_id, tier_id, None, f'campaign-{tier_id}', 'miniapp', expected_price=price)
+        assert row['amount_minor'] == price * 100
+
 
 
 @pytest.mark.asyncio

@@ -259,8 +259,8 @@ async def main():
     b.drafts.clear()
 
     # The two new templates preview the messages and buttons only to the admin.
-    assert [row[0].callback_data for row in menu.inline_keyboard[:2]] == [
-        'admin_announce_study_offers', 'admin_announce_study_trial',
+    assert [row[0].callback_data for row in menu.inline_keyboard[:3]] == [
+        'admin_announce_anatomy_campaign', 'admin_announce_study_offers', 'admin_announce_study_trial',
     ]
     exam_cb.data = 'admin_announce_study_offers'
     await tb.admin_handlers.cb_admin_announce_study(exam_cb)

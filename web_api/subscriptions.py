@@ -89,7 +89,10 @@ def read_stars_payment(tb, payload, user_id, amount, currency):
         raise ValueError('Счёт предназначен другому пользователю')
     cfg = tb.SUBSCRIPTION_TIERS.get(tier_id, {})
     price = cfg.get('price_stars', 0)
-    if price <= 0 or amount not in (price, tb.access.discount_price(price)):
+    valid = {price}
+    if tb.access.subscription_sale_active():
+        valid.add(tb.access.discount_price(price))
+    if price <= 0 or amount not in valid:
         raise ValueError('Сумма платежа не совпадает с ценой тарифа')
     return {'user_id': user_id, 'tier_id': tier_id, 'subject': None if raw_subject == '-' else raw_subject,
             'amount': amount, 'issued': issued, 'payment_id': None, 'source': 'bot', 'legacy': True}
@@ -179,9 +182,9 @@ async def pre_checkout(tb, query):
             raise ValueError('Счёт устарел — открой подписки и создай новый')
         cfg = validate_tier(tb, data['tier_id'], data['subject'])
         quote = tb.access.subscription_price(query.from_user.id, data['tier_id'], 'stars')
-        valid_prices = {quote, cfg['price_stars']}
-        if data['source'] == 'bot':
-            valid_prices.add(tb.access.discount_price(cfg['price_stars']))
+        valid_prices = {quote}
+        if not tb.access.subscription_sale_active():
+            valid_prices.add(cfg['price_stars'])
         if data['amount'] not in valid_prices:
             raise ValueError('Цена изменилась — создай новый счёт')
         if data['payment_id'] and payment_receipt(tb, query.from_user.id, data['payment_id']):

@@ -865,8 +865,10 @@ async def main():
     pc_discount = FakePreCheckout(
         f"sub_stars_21_-_{non_admin}_{int(time.time())}", tb.discount_price(tb.SUBSCRIPTION_TIERS[21]["price_stars"]),
     )
+    tb.stats['subscription_sale_until'] = time.time() + 86400
     await tb.handle_pre_checkout(pc_discount)
     assert pc_discount.calls == [(True, None)]
+    tb.stats.pop('subscription_sale_until')
     print("18g. pre_checkout_query accepts the discounted price too: OK")
 
     # The old Stars and bank-transfer buttons cannot replace an already paid broader plan.
@@ -1492,6 +1494,7 @@ async def main():
     print("'all tiers' screen puts the test pass first and the academy last: OK")
 
     # 28. Discount purchase flow (10% off), reachable via sub_discount:{tier} — now tiers 21/26
+    tb.stats['subscription_sale_until'] = time.time() + 86400
     for t in (21, 26):
         cfg_t = tb.SUBSCRIPTION_TIERS[t]
         expected_rub = round(cfg_t["price_rub"] * 0.9)
@@ -1582,6 +1585,7 @@ async def main():
     await tb.cb_admin_discount_promo_confirm(cb_promo_confirm_bad)
     assert not cb_promo_confirm_bad.message.edits, "non-admin must be blocked"
     print("admin discount-promo broadcast reaches users below the referral threshold: OK")
+    tb.stats.pop('subscription_sale_until', None)
 
     # ==================== NEW SHOP: COURSE PICKER ====================
     # 30. Course picker screen: two courses + "all tiers", back to main menu

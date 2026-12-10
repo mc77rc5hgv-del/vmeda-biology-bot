@@ -755,9 +755,20 @@ DISCOUNT_RATE = 0.10  # разовая скидка 10% для пользова�
 def discount_price(price: int) -> int:
     return round(price * (1 - DISCOUNT_RATE))
 
+
+def subscription_sale_until() -> float:
+    """The anatomy campaign has one durable 24-hour checkout window."""
+    return float(tb.stats.get('subscription_sale_until') or 0)
+
+
+def subscription_sale_active() -> bool:
+    return time.time() < subscription_sale_until()
+
 def subscription_price(user_id: int | None, tier_id: int, method: str) -> int:
     price_key = "price_stars" if method == "stars" else "price_rub"
     price = SUBSCRIPTION_TIERS[tier_id][price_key]
+    if subscription_sale_active() and tier_id in ACTIVE_SUBSCRIPTION_TIERS:
+        price = discount_price(price)
     if user_id is not None and tier_id == WINTER_TIER_ID and has_active_subscription(user_id):
         sub = get_subscription(user_id)
         if sub.get("tier") == ANATOMY_TEST_TIER_ID and sub.get("method") == method:

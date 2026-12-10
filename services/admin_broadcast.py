@@ -3,6 +3,7 @@ import asyncio
 import json
 import re
 import secrets
+import time
 from dataclasses import dataclass, replace
 from datetime import datetime
 from html import unescape
@@ -26,6 +27,7 @@ class Draft:
     media: list
     reply_markup: InlineKeyboardMarkup | None = None
     allow_payment_admin: bool = False
+    activates_subscription_sale: bool = False
 
 
 drafts: dict[int, Draft] = {}
@@ -141,6 +143,7 @@ def pack_draft(draft):
         'media': [dict(item.model_dump(mode='json', exclude_unset=True), type=item.type) for item in draft.media],
         'reply_markup': draft.reply_markup.model_dump(mode='json', exclude_unset=True) if draft.reply_markup else None,
         'allow_payment_admin': draft.allow_payment_admin,
+        'activates_subscription_sale': draft.activates_subscription_sale,
     }, ensure_ascii=False)
 
 
@@ -149,7 +152,8 @@ def unpack_draft(token, data):
     media_types = {'photo': InputMediaPhoto, 'video': InputMediaVideo}
     media = [media_types[item['type']].model_validate(item) for item in data['media']]
     markup = InlineKeyboardMarkup.model_validate(data['reply_markup']) if data['reply_markup'] else None
-    return Draft(token, data['text'], media, markup, data['allow_payment_admin'])
+    return Draft(token, data['text'], media, markup, data['allow_payment_admin'],
+                 data.get('activates_subscription_sale', False))
 
 
 async def preview(tb, message, messages, override=None):
@@ -168,7 +172,7 @@ def can_confirm(tb, admin_id, draft=None):
     return tb.is_admin(admin_id) or bool(draft and draft.allow_payment_admin and tb.is_payment_admin(admin_id))
 
 
-async def preview_text_preset(tb, callback, text, keyboard):
+async def preview_text_preset(tb, callback, text, keyboard, *, activates_subscription_sale=False):
     user_id = callback.from_user.id
     if not (tb.is_admin(user_id) or tb.is_payment_admin(user_id)):
         await callback.answer('Нет доступа', show_alert=True)
@@ -177,7 +181,8 @@ async def preview_text_preset(tb, callback, text, keyboard):
         await callback.answer('Открой анонс в личном чате с ботом.', show_alert=True)
         return
     await callback.answer()
-    draft = Draft(secrets.token_hex(8), text(), [], reply_markup=keyboard(), allow_payment_admin=True)
+    draft = Draft(secrets.token_hex(8), text(), [], reply_markup=keyboard(), allow_payment_admin=True,
+                  activates_subscription_sale=activates_subscription_sale)
     await preview_preset(tb, callback.message, draft, user_id)
 
 
@@ -325,7 +330,13 @@ async def apply_edit(tb, message, messages, pending):
         except ValueError as exc:
             await message.answer(str(exc))
             return
-        updated = replace(draft, token=secrets.token_hex(8), media=[*draft.media, *attached])
+        media = [*draft.media, *attached]
+        text = draft.text
+        if (draft.activates_subscription_sale and len(media) == 1
+                and isinstance(media[0], InputMediaPhoto) and text and visible_length(text) <= 1024):
+            media[0] = media[0].model_copy(update={'caption': text})
+            text = ''
+        updated = replace(draft, token=secrets.token_hex(8), text=text, media=media)
     await preview_preset(tb, message, updated, admin_id)
 
 
@@ -564,6 +575,17 @@ async def confirm(tb, callback):
         status = await callback.message.answer('⏳ Рассылка запущена…')
         journal = Journal(tb.STATS_DIR)
         journal.create(token, admin_id, pack_draft(draft), tuple(tb.stats['total_users']))
+        if draft.activates_subscription_sale:
+            previous = tb.stats.get('subscription_sale_until')
+            tb.stats['subscription_sale_until'] = time.time() + 24 * 60 * 60
+            try:
+                await asyncio.wrap_future(tb.save_stats())
+            except Exception:
+                if previous is None:
+                    tb.stats.pop('subscription_sale_until', None)
+                else:
+                    tb.stats['subscription_sale_until'] = previous
+                raise
     except Exception:
         drafts.setdefault(admin_id, draft)
         busy = False
