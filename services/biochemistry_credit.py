@@ -24,7 +24,7 @@ def ticket(number: int) -> dict | None:
     return tickets[number - 1] if 1 <= number <= len(tickets) else None
 
 
-@lru_cache(maxsize=65)
+@lru_cache(maxsize=66)
 def question(number: int) -> dict | None:
     if not 1 <= number <= catalog()["question_count"]:
         return None
