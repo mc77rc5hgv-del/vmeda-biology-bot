@@ -659,7 +659,8 @@ async def cb_admin_announce_study(callback: CallbackQuery):
         return markup
 
     await preview_text_preset(tb, callback, text, keyboard_with_miniapp,
-                              activates_subscription_sale=campaign)
+                              activates_subscription_sale=campaign,
+                              photo_path=study_announcements.ANATOMY_CAMPAIGN_IMAGE if campaign else None)
 
 
 @router.callback_query(F.data == "admin_announce_exam_updates")

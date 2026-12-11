@@ -13,7 +13,7 @@ from aiogram.exceptions import (
     TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
     TelegramRetryAfter, TelegramServerError,
 )
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from services.account_blocks import AccountDeliveryBlocked, is_blocked
@@ -172,7 +172,8 @@ def can_confirm(tb, admin_id, draft=None):
     return tb.is_admin(admin_id) or bool(draft and draft.allow_payment_admin and tb.is_payment_admin(admin_id))
 
 
-async def preview_text_preset(tb, callback, text, keyboard, *, activates_subscription_sale=False):
+async def preview_text_preset(tb, callback, text, keyboard, *, activates_subscription_sale=False,
+                              photo_path=None):
     user_id = callback.from_user.id
     if not (tb.is_admin(user_id) or tb.is_payment_admin(user_id)):
         await callback.answer('Нет доступа', show_alert=True)
@@ -181,7 +182,19 @@ async def preview_text_preset(tb, callback, text, keyboard, *, activates_subscri
         await callback.answer('Открой анонс в личном чате с ботом.', show_alert=True)
         return
     await callback.answer()
-    draft = Draft(secrets.token_hex(8), text(), [], reply_markup=keyboard(), allow_payment_admin=True,
+    body = text()
+    if photo_path:
+        if not photo_path.is_file():
+            await callback.message.answer('Изображение анонса недоступно. Попробуй позже.')
+            return
+        if visible_length(body) > 1024:
+            await callback.message.answer('Текст анонса не помещается в подпись к фото.')
+            return
+        media = [InputMediaPhoto(media=FSInputFile(photo_path), caption=body, parse_mode='HTML')]
+        body = ''
+    else:
+        media = []
+    draft = Draft(secrets.token_hex(8), body, media, reply_markup=keyboard(), allow_payment_admin=True,
                   activates_subscription_sale=activates_subscription_sale)
     await preview_preset(tb, callback.message, draft, user_id)
 

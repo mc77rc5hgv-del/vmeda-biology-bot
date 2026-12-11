@@ -22,6 +22,19 @@ async def main():
     assert 'билетов' not in text or 'публикации' in text
     assert not tb.access.subscription_sale_active()
 
+    preset_callback = SimpleNamespace(from_user=SimpleNamespace(id=admin),
+                                      message=SimpleNamespace(chat=SimpleNamespace(id=admin, type='private')),
+                                      answer=AsyncMock())
+    with patch.object(broadcast, 'preview_preset', AsyncMock()) as preset_preview:
+        await broadcast.preview_text_preset(tb, preset_callback, announcement.anatomy_test_campaign_text,
+                                            announcement.anatomy_test_campaign_keyboard,
+                                            activates_subscription_sale=True,
+                                            photo_path=announcement.ANATOMY_CAMPAIGN_IMAGE)
+    preset = preset_preview.await_args.args[2]
+    assert preset.media[0].caption == text and not preset.text
+    assert preset.media[0].media.path == announcement.ANATOMY_CAMPAIGN_IMAGE
+    assert preset.activates_subscription_sale
+
     draft = broadcast.Draft('campaign-test', text, [], announcement.anatomy_test_campaign_keyboard(),
                             allow_payment_admin=True, activates_subscription_sale=True)
     broadcast.drafts[admin] = draft

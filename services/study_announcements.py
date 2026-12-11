@@ -1,5 +1,7 @@
 """Audience-facing copy and shortcuts for the second-year announcement templates."""
 
+from pathlib import Path
+
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from services.access import (
@@ -13,6 +15,7 @@ from services.access import (
 from services.content_access import EXAM_TRIAL_HOURS
 
 
+ANATOMY_CAMPAIGN_IMAGE = Path(__file__).resolve().parents[1] / 'images' / 'announcements' / 'anatomy-exam-tests.png'
 OFFER_TIER_IDS = (ANATOMY_TEST_TIER_ID, ANATOMY_HISTOLOGY_TIER_ID, WINTER_TIER_ID, 26)
 QUICK_ACTIONS = {
     **{key: f'announce_offer:{tier_id}'
