@@ -16,6 +16,19 @@ PREFIX = "/api/v1/subjects/biochemistry/credit"
 router = APIRouter(prefix=PREFIX, tags=["biochemistry-credit"], dependencies=[Depends(require_credit_access)])
 
 
+@router.get("/tickets")
+def list_tickets() -> dict:
+    return credit.ticket_catalog()
+
+
+@router.get("/tickets/{number}")
+def read_ticket(number: int) -> dict:
+    ticket = credit.ticket(number)
+    if ticket is None:
+        raise HTTPException(404, detail="Билет не найден")
+    return ticket
+
+
 @router.get("/questions")
 def list_questions() -> dict:
     return credit.catalog()
