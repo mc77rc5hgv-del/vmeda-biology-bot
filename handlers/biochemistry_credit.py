@@ -17,8 +17,8 @@ router = Router()
 PAGE_SIZE = 8
 
 
-def button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text=text, callback_data=data)
+def button(text: str, data: str, *, style: str | None = None) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=data, style=style)
 
 
 def answer_text(question: dict) -> str:
@@ -40,7 +40,8 @@ async def show_answer(message: Message, answer: dict, prefix: str, ticket_number
         arrows.append(button("← Предыдущий", f"{prefix}:a:{number - 1}"))
     if ticket_number is None and number < credit.catalog()["question_count"]:
         arrows.append(button("Следующий →", f"{prefix}:a:{number + 1}"))
-    keyboard.row(*arrows)
+    if arrows:
+        keyboard.row(*arrows)
     if ticket_number is None:
         keyboard.row(button("К списку вопросов", f"{prefix}:l:{answer['topic']}:{page}"))
     else:
@@ -60,7 +61,8 @@ async def show_answer(message: Message, answer: dict, prefix: str, ticket_number
             except TelegramBadRequest:
                 media_failed = True
     if media_failed:
-        keyboard.row(button("Повторить загрузку схем", f"{prefix}:a:{number}"))
+        retry = f"{prefix}:x:{number}:{ticket_number}" if ticket_number is not None else f"{prefix}:a:{number}"
+        keyboard.row(button("Повторить загрузку схем", retry, style="primary"))
     await message.answer(answer_text(answer), parse_mode="HTML", reply_markup=keyboard.as_markup())
     with suppress(TelegramBadRequest):
         await message.edit_reply_markup(reply_markup=None)
@@ -113,7 +115,7 @@ async def open_credit(callback: CallbackQuery) -> None:
     if view == "m":
         title = "Зачёт по биохимии"
         keyboard.row(button("Вопросы", f"{prefix}:q"))
-        keyboard.row(button("Билеты", f"{prefix}:t"))
+        keyboard.row(button("Билеты", f"{prefix}:t", style="primary"))
         keyboard.row(button("К биохимии", f"dyn_c:{course_index}"))
     elif view in ("t", "p"):
         title = "Билеты к зачёту"
@@ -141,7 +143,7 @@ async def open_credit(callback: CallbackQuery) -> None:
             title_text = item.get("wording") or (question["title"] if question else item["note"])
             lines.append(f"{item['position']}. {html.escape(title_text)}")
             if question:
-                keyboard.row(button(f"Ответ и схемы · {item['position']}", f"{prefix}:x:{number}:{ticket_number}"))
+                keyboard.row(button(f"Ответ и схемы · {item['position']}", f"{prefix}:x:{number}:{ticket_number}", style="success"))
             if item.get("alternatives"):
                 for alternative in item["alternatives"]:
                     if alternative != number:
