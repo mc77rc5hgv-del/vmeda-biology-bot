@@ -260,7 +260,7 @@ async def cb_dynamic_course(callback: CallbackQuery):
     if route == "dyn_c" and course.get("id") == "biochemistry":
         keyboard = InlineKeyboardBuilder()
         keyboard.button(text="Программа", callback_data=f"dyn_p:{course_index}")
-        keyboard.button(text="Зачёт", callback_data=f"bio_credit:{course_index}:m")
+        keyboard.button(style="primary", text="Зачёт", callback_data=f"bio_credit:{course_index}:m")
         keyboard.button(text="🔙 Ко 2-му курсу", callback_data=f"course_menu:{course.get('course', 2)}")
         keyboard.adjust(1)
         await tb.safe_edit_text(callback.message, "📚 <b>Биохимия</b>", parse_mode="HTML",

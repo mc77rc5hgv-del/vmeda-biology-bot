@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 import telegram_bot as tb
 from handlers import biochemistry_credit as bot_credit, dynamic_courses
+from services import biochemistry_credit as credit
 from web_api import config
 from web_api.main import app
 from web_api.session import create_session_token
@@ -105,6 +106,7 @@ def test_telegram_credit_menu_tickets_program_and_answer(monkeypatch):
     callback.data = f"dyn_c:{index}"
     asyncio.run(dynamic_courses.cb_dynamic_course(callback))
     assert [item.text for item in buttons()][:2] == ["Программа", "Зачёт"]
+    assert buttons()[1].style == "primary"
     callback.data = f"dyn_p:{index}"
     asyncio.run(dynamic_courses.cb_dynamic_course(callback))
     assert any(item.callback_data.startswith(f"dyn_s:{index}:") for item in buttons())
@@ -112,6 +114,7 @@ def test_telegram_credit_menu_tickets_program_and_answer(monkeypatch):
     callback.data = f"{prefix}:m"
     asyncio.run(bot_credit.open_credit(callback))
     assert [item.text for item in buttons()][:2] == ["Вопросы", "Билеты"]
+    assert buttons()[1].style == "primary"
     callback.data = f"{prefix}:t"
     asyncio.run(bot_credit.open_credit(callback))
     assert "Остальные — прошлогодние" in edit.call_args.args[1]
@@ -120,6 +123,13 @@ def test_telegram_credit_menu_tickets_program_and_answer(monkeypatch):
     asyncio.run(bot_credit.open_credit(callback))
     assert "Подтверждён реальными данными" in edit.call_args.args[1]
     assert buttons()[0].callback_data == f"{prefix}:x:3:3"
+    assert buttons()[0].style == "success"
+
+    callback.data = f"{prefix}:x:3:3"
+    asyncio.run(bot_credit.open_credit(callback))
+    answer_buttons = [item for row in message.answer.call_args.kwargs["reply_markup"].inline_keyboard for item in row]
+    assert [item.callback_data for item in answer_buttons] == [f"{prefix}:b:3"]
+    message.answer_photo.reset_mock()
 
     callback.data = f"{prefix}:l:0:1"
     asyncio.run(bot_credit.open_credit(callback))
@@ -133,3 +143,15 @@ def test_telegram_credit_menu_tickets_program_and_answer(monkeypatch):
     callback.data = f"{prefix}:l:-1:0"
     asyncio.run(bot_credit.open_credit(callback))
     assert re.search("не найден", callback.answer.call_args.args[0])
+
+
+def test_ticket_answer_diagram_retry_keeps_ticket_context(monkeypatch):
+    message = MagicMock(spec=Message)
+    message.answer = AsyncMock()
+    message.edit_reply_markup = AsyncMock()
+    monkeypatch.setattr(credit, "diagram_path", lambda number, index: None)
+    asyncio.run(bot_credit.show_answer(message, credit.question(66), "bio_credit:0", ticket_number=18))
+    buttons = [item for row in message.answer.call_args.kwargs["reply_markup"].inline_keyboard for item in row]
+    assert buttons[0].callback_data == "bio_credit:0:b:18"
+    assert buttons[1].callback_data == "bio_credit:0:x:66:18"
+    assert buttons[1].style == "primary"
