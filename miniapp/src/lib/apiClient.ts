@@ -500,11 +500,12 @@ export interface BiochemistryTicketItem {
   answer_number: number | null;
   note?: string;
   alternatives?: number[];
+  wording?: string;
 }
 
 export interface BiochemistryTicket {
   number: number;
-  status: "confirmed" | "reconstructed";
+  status: "confirmed" | "unverified";
   items: BiochemistryTicketItem[];
 }
 

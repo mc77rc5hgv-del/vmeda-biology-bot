@@ -69,7 +69,7 @@ export function BiochemistryTicketsPage() {
         <div className={styles.panel}>{catalog.data.tickets.map((ticket) => (
           <Link className={styles.menuLink} key={ticket.number} to={`${TICKETS}/${ticket.number}`}>
             <Ticket size={20} aria-hidden="true" />
-            <span>Билет {ticket.number}<small>{ticket.status === "confirmed" ? "Подтверждён по фото" : "Восстановлен · требует сверки"}</small></span>
+            <span>Билет {ticket.number}<small>{ticket.status === "confirmed" ? "✅ Подтверждён" : "Прошлогодний · пока не проверен"}</small></span>
             <ChevronRight size={18} aria-hidden="true" />
           </Link>
         ))}</div>
@@ -81,7 +81,7 @@ export function BiochemistryTicketsPage() {
 export function BiochemistryTicketPage() {
   const { number = "" } = useParams();
   const ticketNumber = Number(number);
-  const valid = /^[1-9]\d?$/.test(number) && ticketNumber <= 23;
+  const valid = /^[1-9]\d?$/.test(number) && ticketNumber <= 22;
   const hasSession = hasContentSession();
   const tickets = useQuery({ queryKey: ["biochemistry-tickets"], queryFn: ({ signal }) => fetchBiochemistryTickets(signal), enabled: hasSession && valid });
   const questions = useQuery({ queryKey: ["biochemistry-credit"], queryFn: ({ signal }) => fetchBiochemistryCredit(signal), enabled: hasSession && valid });
@@ -93,10 +93,10 @@ export function BiochemistryTicketPage() {
     {!hasSession ? <TelegramContentGate /> : !valid ? <StateMessage title="Билет не найден" /> : tickets.isError || questions.isError ? (
       <StateMessage title="Не удалось открыть билет" body={(tickets.error || questions.error)?.message} onRetry={() => { tickets.refetch(); questions.refetch(); }} />
     ) : !ticket || !questions.data ? <QuestionSkeleton /> : <>
-      <p className={styles.ticketNote}>{ticket.status === "confirmed" ? "Подтверждён по фотографии." : "Восстановлен по закономерности. Сверьте состав билета с кафедральным оригиналом."}</p>
+      <p className={styles.ticketNote}>{ticket.status === "confirmed" ? "✅ Подтверждён реальными данными." : "Прошлогодний билет. Состав пока не проверен."}</p>
       <ol className={styles.ticketItems}>{ticket.items.map((item) => <li className={styles.panel} key={item.position}>
         <h2>Вопрос {item.position}</h2>
-        <p>{item.answer_number ? titles.get(item.answer_number) : item.note}</p>
+        <p>{item.wording ?? (item.answer_number ? titles.get(item.answer_number) : item.note)}</p>
         {item.note && item.answer_number && <p className={styles.ticketNote}>{item.note}</p>}
         {item.answer_number && <Link className={styles.ticketAnswer} to={`${QUESTIONS}/${item.answer_number}?ticket=${ticketNumber}`}>Читать ответ и смотреть схемы <ChevronRight size={17} aria-hidden="true" /></Link>}
         {item.alternatives?.filter((alternative) => alternative !== item.answer_number).map((alternative) => <Link className={styles.ticketAnswer} key={alternative} to={`${QUESTIONS}/${alternative}?ticket=${ticketNumber}`}>Другой возможный вопрос: {titles.get(alternative)}</Link>)}
@@ -133,8 +133,6 @@ export function BiochemistryQuestionsPage() {
           </label>
           {topics.length === 0 && <StateMessage title="Вопросы не найдены" onRetry={() => setQuery("")} actionLabel="Сбросить поиск" />}
           {topics.map((topic) => {
-            const first = topic.questions[0].number;
-            const last = topic.questions[topic.questions.length - 1].number;
             const open = Boolean(search) || (openTopics[topic.id] ?? String(topic.id) === (selectedTopic ?? "0"));
             const panelId = `biochemistry-topic-${topic.id}`;
             return (
@@ -142,7 +140,7 @@ export function BiochemistryQuestionsPage() {
                 <h2 className={styles.topicHeading}>
                   <button type="button" className={styles.topic} aria-expanded={open} aria-controls={panelId}
                     onClick={() => setOpenTopics((current) => ({ ...current, [topic.id]: !open }))} disabled={Boolean(search)}>
-                    <span>{topic.title}</span><small>{search ? topic.questions.length : `${first}–${last}`}</small>
+                    <span>{topic.title}</span><small>{topic.questions.length} вопросов</small>
                     <ChevronDown size={18} aria-hidden="true" />
                   </button>
                 </h2>
@@ -169,9 +167,9 @@ export function BiochemistryAnswerPage() {
   const { number = "" } = useParams();
   const [params] = useSearchParams();
   const fromTicket = params.get("ticket");
-  const ticketPath = fromTicket && /^[1-9]\d?$/.test(fromTicket) && Number(fromTicket) <= 23 ? `${TICKETS}/${fromTicket}` : null;
+  const ticketPath = fromTicket && /^[1-9]\d?$/.test(fromTicket) && Number(fromTicket) <= 22 ? `${TICKETS}/${fromTicket}` : null;
   const id = Number(number);
-  const valid = /^[1-9]\d?$/.test(number) && id <= 65;
+  const valid = /^[1-9]\d?$/.test(number) && id <= 66;
   const hasSession = hasContentSession();
   const answer = useQuery({
     queryKey: ["biochemistry-credit-answer", id],
@@ -201,7 +199,7 @@ export function BiochemistryAnswerPage() {
           </section>
           <nav className={styles.navigation} aria-label="Переход между вопросами">
             {id > 1 && <Link rel="prev" to={`${QUESTIONS}/${id - 1}`}><ArrowLeft size={18} aria-hidden="true" />Предыдущий</Link>}
-            {id < 65 && <Link rel="next" to={`${QUESTIONS}/${id + 1}`}>Следующий<ArrowRight size={18} aria-hidden="true" /></Link>}
+            {id < 66 && <Link rel="next" to={`${QUESTIONS}/${id + 1}`}>Следующий<ArrowRight size={18} aria-hidden="true" /></Link>}
           </nav>
         </>
       )}
