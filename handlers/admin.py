@@ -181,7 +181,7 @@ def get_admin_announcements_keyboard(back_callback: str = "admin_panel"):
     if back_callback == "admin_panel":
         builder.button(text="📝 Создать рассылку с кнопками", callback_data="admin_broadcast_prompt")
     builder.button(text="📊 Отчёты о рассылках", callback_data="admin_broadcast_reports")
-    builder.button(text="Новое в гистологии и анатомии", callback_data="admin_announce_exam_updates")
+    builder.button(text="❄️ Всё к зимней сессии · с фото", callback_data="admin_announce_exam_updates")
     builder.button(text="🪪 Анонс медицинских бейджиков", callback_data="admin_announce_badges_confirm")
     builder.button(text="📣 Оповещение о подписке", callback_data="admin_announce_subscription_confirm")
     builder.button(text="📣 Анонс раздела поддержки", callback_data="admin_announce_support_confirm")
@@ -665,27 +665,16 @@ async def cb_admin_announce_study(callback: CallbackQuery):
 
 @router.callback_query(F.data == "admin_announce_exam_updates")
 async def cb_admin_announce_exam_updates(callback: CallbackQuery):
-    from services.access import BIOCHEMISTRY_CREDIT_BENEFIT, WINTER_TIER_ID
+    from services import study_announcements
     from services.admin_broadcast import preview_text_preset
 
-    text = (
-        "<b>Анатомия, гистология и биохимия к зимней сессии</b>\n\n"
-        "<b>Гистология</b>\n"
-        "50 препаратов с протоколами и тренажёр «Угадай препарат». "
-        "518 тестовых вопросов с пояснениями и 100 ответов по теории.\n\n"
-        "<b>Анатомия</b>\n"
-        "1 073 вопроса по темам. Возвращайся к своим ответам, разбирай ошибки "
-        "и запоминай, почему верный вариант подходит.\n\n"
-        f"<b>Зачёт по биохимии</b>\n{BIOCHEMISTRY_CREDIT_BENEFIT}\n\n"
-        "<b>Зимняя сессия · 2 курс</b>\n"
-        "Анатомия, гистология и подготовка к зачёту по биохимии до конца февраля."
+    await preview_text_preset(
+        tb,
+        callback,
+        study_announcements.winter_session_text,
+        lambda: study_announcements.winter_session_keyboard(tb.MINIAPP_URL),
+        photo_path=study_announcements.WINTER_SESSION_IMAGE,
     )
-    builder = InlineKeyboardBuilder()
-    builder.button(text="Гистология · экзамен", callback_data="histology_exam")
-    builder.button(text="Анатомия · тесты", callback_data="anatomy_exam_test_menu")
-    builder.button(text="Зимняя сессия подписка", callback_data=f"sub_tier:{WINTER_TIER_ID}")
-    builder.adjust(1)
-    await preview_text_preset(tb, callback, lambda: text, builder.as_markup)
 
 
 @router.callback_query(F.data == "admin_battle_last_results")
