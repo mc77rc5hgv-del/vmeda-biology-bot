@@ -117,19 +117,26 @@ async def main():
     exam_cb = SimpleNamespace(from_user=SimpleNamespace(id=outsider), data=exam_action,
                               message=exam_preview, answer=AsyncMock())
     mocked.send_message.reset_mock()
+    mocked.send_photo.return_value = message(22, kind='photo')
     await tb.admin_handlers.cb_admin_announce_exam_updates(exam_cb)
-    assert not mocked.send_message.called and outsider not in b.drafts
+    assert not mocked.send_message.called and not mocked.send_photo.called and outsider not in b.drafts
     exam_cb.from_user.id = ADMIN
-    await tb.admin_handlers.cb_admin_announce_exam_updates(exam_cb)
+    with patch.object(tb, 'MINIAPP_URL', 'https://example.com/app'):
+        await tb.admin_handlers.cb_admin_announce_exam_updates(exam_cb)
     exam = b.drafts[ADMIN]
     shortcuts = [[button.callback_data for button in row] for row in exam.reply_markup.inline_keyboard]
-    assert shortcuts == [['histology_exam'], ['anatomy_exam_test_menu'], ['sub_tier:24']]
-    assert exam.reply_markup.inline_keyboard[2][0].text == 'Зимняя сессия подписка'
-    assert tb.access.BIOCHEMISTRY_CREDIT_BENEFIT in exam.text
+    assert shortcuts[:4] == [[f'announce_offer:{tier}'] for tier in study.OFFER_TIER_IDS]
+    assert exam.reply_markup.inline_keyboard[4][0].url == 'https://t.me/vmeda_examen_bot'
+    assert exam.reply_markup.inline_keyboard[5][0].web_app.url == 'https://example.com/app'
+    assert exam.reply_markup.inline_keyboard[2][0].style == 'primary'
+    assert exam.reply_markup.inline_keyboard[3][0].style == 'success'
+    assert exam.media[0].caption == study.winter_session_text() and exam.text == ''
+    assert exam.media[0].media == 'photo-22'
     assert 24 in tb.ACTIVE_SUBSCRIPTION_TIERS
     assert sum(len(part['questions']) for part in tb.ANATOMY_EXAM_TEST_PARTS) == 1073
-    assert mocked.send_message.await_args.args == (ADMIN, exam.text)
-    assert mocked.send_message.await_args.kwargs['reply_markup'] == exam.reply_markup
+    assert mocked.send_photo.await_args.args[0] == ADMIN
+    assert mocked.send_photo.await_args.kwargs['reply_markup'] == exam.reply_markup
+    assert not mocked.send_message.called
     assert mocked.send_media_group.await_count == count
     confirm_button = exam_preview.answer.await_args.kwargs['reply_markup'].inline_keyboard[0][0]
     assert confirm_button.callback_data == 'admin_broadcast_go:' + exam.token
@@ -145,8 +152,8 @@ async def main():
         assert template.reply_markup == getattr(tb, f'get_{key}_announcement_keyboard')()
         controls = exam_preview.answer.await_args.kwargs['reply_markup'].inline_keyboard
         assert f'admin_broadcast_edit:media:{template.token}' in [button.callback_data for row in controls for button in row]
-    exam_cb.data = exam_action
-    await tb.admin_handlers.cb_admin_announce_exam_updates(exam_cb)
+    exam_cb.data = 'admin_announce_subscription_confirm'
+    await tb.cb_admin_announce_subscription_confirm(exam_cb)
     exam = b.drafts[ADMIN]
 
     def incoming(mid, *, text=None, kind=None, group=None):
