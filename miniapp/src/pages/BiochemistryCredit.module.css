@@ -94,3 +94,9 @@
 .navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .navigation a { width: 100%; padding-inline: var(--space-1); font-size: var(--text-sm); }
 .navigation a[rel="next"] { grid-column: 2; }
+.ticketNote { color: var(--ink-secondary); line-height: 1.5; }
+.ticketItems { display: grid; gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
+.ticketItems li { padding: var(--pad-card); overflow-wrap: anywhere; }
+.ticketItems h2 { margin: 0; font-size: var(--text-md); }
+.ticketItems p { line-height: 1.5; }
+.ticketAnswer { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; color: var(--subject-ink, var(--academic-blue)); font-weight: var(--weight-semibold); }
