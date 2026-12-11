@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from aiogram.types import WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from services.access import (
@@ -16,6 +17,7 @@ from services.content_access import EXAM_TRIAL_HOURS
 
 
 ANATOMY_CAMPAIGN_IMAGE = Path(__file__).resolve().parents[1] / 'images' / 'announcements' / 'anatomy-exam-tests.png'
+WINTER_SESSION_IMAGE = Path(__file__).resolve().parents[1] / 'images' / 'announcements' / 'winter-session-2026.png'
 OFFER_TIER_IDS = (ANATOMY_TEST_TIER_ID, ANATOMY_HISTOLOGY_TIER_ID, WINTER_TIER_ID, 26)
 QUICK_ACTIONS = {
     **{key: f'announce_offer:{tier_id}'
@@ -30,6 +32,31 @@ QUICK_ACTIONS = {
 
 def offer_prices():
     return tuple(SUBSCRIPTION_TIERS[tier_id]['price_stars'] for tier_id in OFFER_TIER_IDS)
+
+
+def winter_session_text():
+    return (
+        '❄️ <b>К зимней сессии всё готово в VMEDA</b>\n'
+        '<i>Повторяй теорию и тренируйся на заданиях в боте и Mini App.</i>\n\n'
+        '🦴 <b>Анатомия</b> — обновлённые экзаменационные тесты, разбор ошибок, теория и билеты.\n'
+        '🔬 <b>Гистология</b> — препараты и «Угадай препарат», тесты, диагностики и теория.\n'
+        '🧪 <b>Биохимия</b> — все 22 билета из собранного студенческого перечня уже в разделе '
+        '«Зачёт»: вопросы, ответы и схемы. <i>17 билетов подтверждены, 5 прошлогодних ещё сверяются.</i>\n\n'
+        '<b>Выбирай подходящий тариф ниже</b> или открой бот и Mini App. '
+        '<i>Состав доступа зависит от тарифа.</i> 👇'
+    )
+
+
+def winter_session_keyboard(miniapp_url: str | None = None):
+    builder = InlineKeyboardBuilder()
+    builder.button(text='🦴 Тесты по анатомии', callback_data=QUICK_ACTIONS['тесты'])
+    builder.button(text='🔬 Анатомия + гистология', callback_data=QUICK_ACTIONS['комплект'])
+    builder.button(text='📚 Зимняя сессия', callback_data=QUICK_ACTIONS['сессия'], style='primary')
+    builder.button(text='👑 До конца 2 курса', callback_data=QUICK_ACTIONS['весь-курс'], style='success')
+    builder.button(text='🤖 Открыть бота', url='https://t.me/vmeda_examen_bot', style='primary')
+    if miniapp_url:
+        builder.button(text='📱 Открыть Mini App', web_app=WebAppInfo(url=miniapp_url), style='success')
+    return builder.adjust(1).as_markup()
 
 
 def anatomy_test_campaign_text():
