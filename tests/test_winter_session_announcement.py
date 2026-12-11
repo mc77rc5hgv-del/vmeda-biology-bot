@@ -33,6 +33,7 @@ async def main():
     callback = SimpleNamespace(data="admin_announce_exam_updates")
     with patch.object(admin_broadcast, "preview_text_preset", AsyncMock()) as preview:
         await admin.cb_admin_announce_exam_updates(callback)
+    assert preview.await_args.args[0] is tb
     assert preview.await_args.kwargs["photo_path"] == study_announcements.WINTER_SESSION_IMAGE
     assert preview.await_args.args[2]() == text
 
@@ -51,3 +52,4 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
     print("WINTER ANNOUNCEMENT PASSED")
+
