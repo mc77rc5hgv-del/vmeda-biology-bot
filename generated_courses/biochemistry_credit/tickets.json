@@ -1,39 +1,40 @@
 {
-  "source_note": "Подтверждённые билеты сверены по фотографиям; остальные восстановлены по закономерности из предоставленного перечня.",
+  "ticket_count": 22,
+  "source_note": "Билеты с отметкой подтверждены реальными данными. Остальные — прошлогодние, пока не проверены.",
   "tickets": [
     {
       "number": 1,
-      "status": "reconstructed",
+      "status": "confirmed",
       "items": [
         {
-          "answer_number": 1,
-          "position": 1
+          "position": 1,
+          "answer_number": 1
         },
         {
-          "answer_number": 24,
-          "position": 2
+          "position": 2,
+          "answer_number": 26
         },
         {
-          "answer_number": 45,
-          "position": 3
+          "position": 3,
+          "answer_number": 60
         }
       ]
     },
     {
       "number": 2,
-      "status": "reconstructed",
+      "status": "confirmed",
       "items": [
         {
-          "answer_number": 2,
-          "position": 1
+          "position": 1,
+          "answer_number": 2
         },
         {
-          "answer_number": 29,
-          "position": 2
+          "position": 2,
+          "answer_number": 29
         },
         {
-          "answer_number": 49,
-          "position": 3
+          "position": 3,
+          "answer_number": 56
         }
       ]
     },
@@ -42,16 +43,17 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 3,
-          "position": 1
+          "position": 1,
+          "answer_number": 3
         },
         {
+          "position": 2,
           "answer_number": 31,
-          "position": 2
+          "wording": "Метаболизм молочной кислоты. Глюконеогенез и его биологическая роль."
         },
         {
-          "answer_number": 64,
-          "position": 3
+          "position": 3,
+          "answer_number": 64
         }
       ]
     },
@@ -60,16 +62,16 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 4,
-          "position": 1
+          "position": 1,
+          "answer_number": 4
         },
         {
-          "answer_number": 27,
-          "position": 2
+          "position": 2,
+          "answer_number": 27
         },
         {
-          "answer_number": 52,
-          "position": 3
+          "position": 3,
+          "answer_number": 52
         }
       ]
     },
@@ -78,34 +80,34 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 5,
-          "position": 1
+          "position": 1,
+          "answer_number": 5
         },
         {
-          "answer_number": 28,
-          "position": 2
+          "position": 2,
+          "answer_number": 28
         },
         {
-          "answer_number": 63,
-          "position": 3
+          "position": 3,
+          "answer_number": 63
         }
       ]
     },
     {
       "number": 6,
-      "status": "reconstructed",
+      "status": "confirmed",
       "items": [
         {
-          "answer_number": 6,
-          "position": 1
+          "position": 1,
+          "answer_number": 6
         },
         {
-          "answer_number": 30,
-          "position": 2
+          "position": 2,
+          "answer_number": 33
         },
         {
-          "answer_number": 51,
-          "position": 3
+          "position": 3,
+          "answer_number": 49
         }
       ]
     },
@@ -114,16 +116,16 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 7,
-          "position": 1
+          "position": 1,
+          "answer_number": 7
         },
         {
-          "answer_number": 35,
-          "position": 2
+          "position": 2,
+          "answer_number": 35
         },
         {
-          "answer_number": 50,
-          "position": 3
+          "position": 3,
+          "answer_number": 50
         }
       ]
     },
@@ -132,106 +134,107 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 8,
-          "position": 1
+          "position": 1,
+          "answer_number": 8
         },
         {
-          "answer_number": 32,
-          "position": 2
+          "position": 2,
+          "answer_number": 32
         },
         {
-          "answer_number": 47,
-          "position": 3
+          "position": 3,
+          "answer_number": 47
         }
       ]
     },
     {
       "number": 9,
-      "status": "reconstructed",
+      "status": "unverified",
       "items": [
         {
-          "answer_number": 9,
-          "position": 1
+          "position": 1,
+          "answer_number": 9
         },
         {
-          "answer_number": 33,
-          "position": 2
+          "position": 2,
+          "answer_number": 37
         },
         {
-          "answer_number": 53,
-          "position": 3
+          "position": 3,
+          "answer_number": 53
         }
       ]
     },
     {
       "number": 10,
-      "status": "reconstructed",
+      "status": "unverified",
       "items": [
         {
-          "answer_number": 10,
-          "position": 1
+          "position": 1,
+          "answer_number": 10
         },
         {
-          "answer_number": 37,
-          "position": 2
+          "position": 2,
+          "answer_number": 38
         },
         {
-          "answer_number": 54,
-          "position": 3
+          "position": 3,
+          "answer_number": 55
         }
       ]
     },
     {
       "number": 11,
-      "status": "reconstructed",
+      "status": "unverified",
       "items": [
         {
-          "answer_number": 11,
-          "position": 1
+          "position": 1,
+          "answer_number": 11
         },
         {
-          "answer_number": 38,
-          "position": 2
+          "position": 2,
+          "answer_number": 39
         },
         {
-          "answer_number": 56,
-          "position": 3
+          "position": 3,
+          "answer_number": 57
         }
       ]
     },
     {
       "number": 12,
-      "status": "reconstructed",
+      "status": "confirmed",
       "items": [
         {
-          "answer_number": 12,
-          "position": 1
+          "position": 1,
+          "answer_number": 12
         },
         {
-          "answer_number": 39,
-          "position": 2
+          "position": 2,
+          "answer_number": 24
         },
         {
-          "answer_number": 57,
-          "position": 3
+          "position": 3,
+          "answer_number": 58
         }
       ]
     },
     {
       "number": 13,
-      "status": "reconstructed",
+      "status": "unverified",
       "items": [
         {
-          "answer_number": 13,
-          "position": 1
+          "position": 1,
+          "answer_number": 13
         },
         {
-          "answer_number": 40,
-          "position": 2
+          "position": 2,
+          "answer_number": 40
         },
         {
+          "position": 3,
           "answer_number": 58,
-          "position": 3
+          "note": "Третий вопрос в прошлогоднем списке не подтверждён; может отличаться."
         }
       ]
     },
@@ -240,16 +243,16 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 14,
-          "position": 1
+          "position": 1,
+          "answer_number": 14
         },
         {
-          "answer_number": 41,
-          "position": 2
+          "position": 2,
+          "answer_number": 41
         },
         {
-          "answer_number": 65,
-          "position": 3
+          "position": 3,
+          "answer_number": 65
         }
       ]
     },
@@ -258,16 +261,17 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 15,
-          "position": 1
+          "position": 1,
+          "answer_number": 15
         },
         {
+          "position": 2,
           "answer_number": 26,
-          "position": 2
+          "note": "Вопрос также указан в билете 1; возможно, это разные комплекты."
         },
         {
-          "answer_number": 61,
-          "position": 3
+          "position": 3,
+          "answer_number": 61
         }
       ]
     },
@@ -276,76 +280,71 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 16,
-          "position": 1
+          "position": 1,
+          "answer_number": 16
         },
         {
-          "answer_number": 42,
-          "position": 2
+          "position": 2,
+          "answer_number": 42
         },
         {
-          "answer_number": 55,
-          "position": 3
+          "position": 3,
+          "answer_number": 55
         }
       ]
     },
     {
       "number": 17,
-      "status": "reconstructed",
+      "status": "confirmed",
       "items": [
         {
+          "position": 1,
           "answer_number": 17,
-          "position": 1
+          "wording": "Специфичность ферментов. Виды специфичности."
         },
         {
-          "answer_number": 43,
-          "position": 2
+          "position": 2,
+          "answer_number": 43
         },
         {
-          "answer_number": 60,
-          "position": 3
+          "position": 3,
+          "answer_number": 51
         }
       ]
     },
     {
       "number": 18,
-      "status": "reconstructed",
+      "status": "confirmed",
       "items": [
         {
-          "answer_number": 18,
-          "position": 1
+          "position": 1,
+          "answer_number": 18
         },
         {
-          "answer_number": 44,
-          "position": 2
+          "position": 2,
+          "answer_number": 66
         },
         {
-          "answer_number": 62,
-          "position": 3
+          "position": 3,
+          "answer_number": 54
         }
       ]
     },
     {
       "number": 19,
-      "status": "reconstructed",
+      "status": "unverified",
       "items": [
         {
-          "answer_number": 19,
-          "position": 1
+          "position": 1,
+          "answer_number": 19
         },
         {
           "position": 2,
-          "answer_number": 39,
-          "note": "Указан как один из свободных вопросов блока биологического окисления; соответствие не подтверждено"
+          "answer_number": 44
         },
         {
           "position": 3,
-          "answer_number": 57,
-          "note": "В перечне указаны два варианта",
-          "alternatives": [
-            57,
-            58
-          ]
+          "answer_number": 62
         }
       ]
     },
@@ -354,16 +353,18 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 20,
-          "position": 1
+          "position": 1,
+          "answer_number": 20
         },
         {
+          "position": 2,
           "answer_number": 36,
-          "position": 2
+          "wording": "Апотомический путь окисления глюкозы. Значение."
         },
         {
+          "position": 3,
           "answer_number": 59,
-          "position": 3
+          "wording": "Азотистый баланс. Переваривание и всасывание белков в желудочно-кишечном тракте. «Гниение белков» в желудочно-кишечном тракте."
         }
       ]
     },
@@ -372,16 +373,16 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 21,
-          "position": 1
+          "position": 1,
+          "answer_number": 21
         },
         {
-          "answer_number": 25,
-          "position": 2
+          "position": 2,
+          "answer_number": 25
         },
         {
-          "answer_number": 48,
-          "position": 3
+          "position": 3,
+          "answer_number": 48
         }
       ]
     },
@@ -390,39 +391,18 @@
       "status": "confirmed",
       "items": [
         {
-          "answer_number": 22,
-          "position": 1
-        },
-        {
-          "answer_number": 34,
-          "position": 2
-        },
-        {
-          "answer_number": 46,
-          "position": 3
-        }
-      ]
-    },
-    {
-      "number": 23,
-      "status": "reconstructed",
-      "items": [
-        {
-          "answer_number": 23,
-          "position": 1
+          "position": 1,
+          "answer_number": 22
         },
         {
           "position": 2,
-          "answer_number": null,
-          "note": "Последний свободный вопрос из блока биологического окисления — номер не указан"
+          "answer_number": 34
         },
         {
           "position": 3,
-          "answer_number": null,
-          "note": "Последний свободный вопрос из блока обмена белков/липидов — номер не указан"
+          "answer_number": 46
         }
       ]
     }
-  ],
-  "ticket_count": 23
+  ]
 }

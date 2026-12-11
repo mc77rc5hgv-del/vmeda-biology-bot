@@ -33,7 +33,7 @@ def answer_text(question: dict) -> str:
 async def show_answer(message: Message, answer: dict, prefix: str, ticket_number: int | None = None) -> None:
     number = answer["number"]
     topic = credit.catalog()["topics"][answer["topic"]]
-    page = (number - topic["questions"][0]["number"]) // PAGE_SIZE
+    page = next(i for i, item in enumerate(topic["questions"]) if item["number"] == number) // PAGE_SIZE
     keyboard = InlineKeyboardBuilder()
     arrows = []
     if ticket_number is None and number > 1:
@@ -119,9 +119,9 @@ async def open_credit(callback: CallbackQuery) -> None:
         title = "Билеты к зачёту"
         page = int(args[0]) if view == "p" else 0
         tickets = credit.ticket_catalog()["tickets"]
-        detail = "\n\n⚠️ Часть билетов восстановлена по закономерности и требует сверки с кафедральным перечнем."
+        detail = "\n\n✅ — подтверждённые билеты. Остальные — прошлогодние, пока не проверены."
         for item in tickets[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]:
-            marker = "✓" if item["status"] == "confirmed" else "≈"
+            marker = "✅" if item["status"] == "confirmed" else "○"
             keyboard.row(button(f"{marker} Билет {item['number']}", f"{prefix}:b:{item['number']}"))
         pages = (len(tickets) + PAGE_SIZE - 1) // PAGE_SIZE
         navigation = [button(f"{page + 1}/{pages}", "noop")]
@@ -133,12 +133,12 @@ async def open_credit(callback: CallbackQuery) -> None:
         keyboard.row(button("К зачёту", f"{prefix}:m"))
     elif view == "b":
         title = f"Билет {ticket_number}"
-        status = "Подтверждён по фото" if selected_ticket["status"] == "confirmed" else "Восстановлен по закономерности · сверьте с фото"
+        status = "Подтверждён реальными данными" if selected_ticket["status"] == "confirmed" else "Прошлогодний билет · пока не проверен"
         lines = [f"<i>{status}</i>"]
         for item in selected_ticket["items"]:
             number = item["answer_number"]
             question = credit.question(number) if number else None
-            title_text = question["title"] if question else item["note"]
+            title_text = item.get("wording") or (question["title"] if question else item["note"])
             lines.append(f"{item['position']}. {html.escape(title_text)}")
             if question:
                 keyboard.row(button(f"Ответ и схемы · {item['position']}", f"{prefix}:x:{number}:{ticket_number}"))
