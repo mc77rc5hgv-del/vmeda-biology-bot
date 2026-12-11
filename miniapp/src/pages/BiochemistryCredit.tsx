@@ -8,13 +8,14 @@ import { Skeleton } from "../components/Skeleton";
 import { StateMessage } from "../components/StateMessage";
 import { TelegramContentGate } from "../components/TelegramContentGate";
 import { hasContentSession } from "../lib/api";
-import { ApiError, fetchBiochemistryCredit, fetchBiochemistryCreditAnswer } from "../lib/apiClient";
+import { ApiError, fetchBiochemistryCredit, fetchBiochemistryCreditAnswer, fetchBiochemistryTickets } from "../lib/apiClient";
 import { useTelegramBackButton } from "../lib/telegram";
 import styles from "./BiochemistryCredit.module.css";
 
 const SUBJECT = "/subjects/biochemistry";
 const CREDIT = `${SUBJECT}/credit`;
 const QUESTIONS = `${CREDIT}/questions`;
+const TICKETS = `${CREDIT}/tickets`;
 
 function BackLink({ to, children }: { to: string; children: string }) {
   const navigate = useNavigate();
@@ -54,13 +55,54 @@ export function BiochemistryCreditPage() {
 }
 
 export function BiochemistryTicketsPage() {
+  const hasSession = hasContentSession();
+  const catalog = useQuery({ queryKey: ["biochemistry-tickets"], queryFn: ({ signal }) => fetchBiochemistryTickets(signal), enabled: hasSession });
   return (
     <div className="screen">
       <BackLink to={CREDIT}>К зачёту</BackLink>
-      <PageHeader title="Билеты" eyebrow="Биохимия · Зачёт" />
-      <StateMessage icon={Ticket} title="Билетов пока нет" />
+      <PageHeader title="Билеты" eyebrow="Биохимия · Зачёт" meta={catalog.data ? `${catalog.data.ticket_count} билета` : undefined} />
+      {!hasSession && <TelegramContentGate />}
+      {hasSession && catalog.isLoading && <QuestionSkeleton />}
+      {catalog.isError && <StateMessage title="Не удалось загрузить билеты" body={catalog.error.message} onRetry={() => catalog.refetch()} />}
+      {catalog.data && <>
+        <p className={styles.ticketNote}>{catalog.data.source_note} Неполные пункты помечены.</p>
+        <div className={styles.panel}>{catalog.data.tickets.map((ticket) => (
+          <Link className={styles.menuLink} key={ticket.number} to={`${TICKETS}/${ticket.number}`}>
+            <Ticket size={20} aria-hidden="true" />
+            <span>Билет {ticket.number}<small>{ticket.status === "confirmed" ? "Подтверждён по фото" : "Восстановлен · требует сверки"}</small></span>
+            <ChevronRight size={18} aria-hidden="true" />
+          </Link>
+        ))}</div>
+      </>}
     </div>
   );
+}
+
+export function BiochemistryTicketPage() {
+  const { number = "" } = useParams();
+  const ticketNumber = Number(number);
+  const valid = /^[1-9]\d?$/.test(number) && ticketNumber <= 23;
+  const hasSession = hasContentSession();
+  const tickets = useQuery({ queryKey: ["biochemistry-tickets"], queryFn: ({ signal }) => fetchBiochemistryTickets(signal), enabled: hasSession && valid });
+  const questions = useQuery({ queryKey: ["biochemistry-credit"], queryFn: ({ signal }) => fetchBiochemistryCredit(signal), enabled: hasSession && valid });
+  const ticket = tickets.data?.tickets.find((item) => item.number === ticketNumber);
+  const titles = new Map(questions.data?.topics.flatMap((topic) => topic.questions.map((question) => [question.number, question.title] as const)) ?? []);
+  return <div className="screen">
+    <BackLink to={TICKETS}>К билетам</BackLink>
+    <PageHeader title={`Билет ${number}`} eyebrow="Биохимия · Зачёт" />
+    {!hasSession ? <TelegramContentGate /> : !valid ? <StateMessage title="Билет не найден" /> : tickets.isError || questions.isError ? (
+      <StateMessage title="Не удалось открыть билет" body={(tickets.error || questions.error)?.message} onRetry={() => { tickets.refetch(); questions.refetch(); }} />
+    ) : !ticket || !questions.data ? <QuestionSkeleton /> : <>
+      <p className={styles.ticketNote}>{ticket.status === "confirmed" ? "Подтверждён по фотографии." : "Восстановлен по закономерности. Сверьте состав билета с кафедральным оригиналом."}</p>
+      <ol className={styles.ticketItems}>{ticket.items.map((item) => <li className={styles.panel} key={item.position}>
+        <h2>Вопрос {item.position}</h2>
+        <p>{item.answer_number ? titles.get(item.answer_number) : item.note}</p>
+        {item.note && item.answer_number && <p className={styles.ticketNote}>{item.note}</p>}
+        {item.answer_number && <Link className={styles.ticketAnswer} to={`${QUESTIONS}/${item.answer_number}?ticket=${ticketNumber}`}>Читать ответ и смотреть схемы <ChevronRight size={17} aria-hidden="true" /></Link>}
+        {item.alternatives?.filter((alternative) => alternative !== item.answer_number).map((alternative) => <Link className={styles.ticketAnswer} key={alternative} to={`${QUESTIONS}/${alternative}?ticket=${ticketNumber}`}>Другой возможный вопрос: {titles.get(alternative)}</Link>)}
+      </li>)}</ol>
+    </>}
+  </div>;
 }
 
 export function BiochemistryQuestionsPage() {
@@ -125,6 +167,9 @@ export function BiochemistryQuestionsPage() {
 
 export function BiochemistryAnswerPage() {
   const { number = "" } = useParams();
+  const [params] = useSearchParams();
+  const fromTicket = params.get("ticket");
+  const ticketPath = fromTicket && /^[1-9]\d?$/.test(fromTicket) && Number(fromTicket) <= 23 ? `${TICKETS}/${fromTicket}` : null;
   const id = Number(number);
   const valid = /^[1-9]\d?$/.test(number) && id <= 65;
   const hasSession = hasContentSession();
@@ -137,7 +182,7 @@ export function BiochemistryAnswerPage() {
   const notFound = !valid || (answer.error instanceof ApiError && answer.error.status === 404);
   return (
     <div className="screen">
-      <BackLink to={question ? `${QUESTIONS}?topic=${question.topic}` : QUESTIONS}>К вопросам</BackLink>
+      <BackLink to={ticketPath ?? (question ? `${QUESTIONS}?topic=${question.topic}` : QUESTIONS)}>{ticketPath ? "К билету" : "К вопросам"}</BackLink>
       {!hasSession ? <TelegramContentGate /> : notFound ? <StateMessage title="Вопрос не найден" /> : answer.isError ? (
         <StateMessage title="Не удалось открыть ответ" body={answer.error.message} onRetry={() => answer.refetch()} />
       ) : !question ? <QuestionSkeleton /> : (

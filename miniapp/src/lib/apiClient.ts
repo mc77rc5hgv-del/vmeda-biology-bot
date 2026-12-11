@@ -495,7 +495,31 @@ export interface BiochemistryCreditAnswer extends BiochemistryCreditQuestion {
   diagrams: { caption: string; width: number; height: number; url: string }[];
 }
 
+export interface BiochemistryTicketItem {
+  position: number;
+  answer_number: number | null;
+  note?: string;
+  alternatives?: number[];
+}
+
+export interface BiochemistryTicket {
+  number: number;
+  status: "confirmed" | "reconstructed";
+  items: BiochemistryTicketItem[];
+}
+
+export interface BiochemistryTicketCatalog {
+  ticket_count: number;
+  source_note: string;
+  tickets: BiochemistryTicket[];
+}
+
 const BIOCHEMISTRY_CREDIT = "/api/v1/subjects/biochemistry/credit/questions";
+const BIOCHEMISTRY_TICKETS = "/api/v1/subjects/biochemistry/credit/tickets";
+
+export function fetchBiochemistryTickets(signal: AbortSignal): Promise<BiochemistryTicketCatalog> {
+  return apiFetch(BIOCHEMISTRY_TICKETS, { signal });
+}
 
 export function fetchBiochemistryCredit(signal: AbortSignal): Promise<BiochemistryCreditCatalog> {
   return apiFetch(BIOCHEMISTRY_CREDIT, { signal });

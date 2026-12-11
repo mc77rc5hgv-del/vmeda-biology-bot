@@ -26,7 +26,7 @@ import { NotFoundPage } from "./pages/NotFound";
 import { HistologyCatalogPage, HistologyExamPage, HistologyGuessPage } from "./pages/HistologyExam";
 import { HistologyTestPage, HistologyTheoryPage } from "./pages/HistologyStudy";
 import { HistologySpecimenPage } from "./pages/HistologySpecimen";
-import { BiochemistryCreditPage, BiochemistryQuestionsPage, BiochemistryAnswerPage, BiochemistryTicketsPage } from "./pages/BiochemistryCredit";
+import { BiochemistryCreditPage, BiochemistryQuestionsPage, BiochemistryAnswerPage, BiochemistryTicketsPage, BiochemistryTicketPage } from "./pages/BiochemistryCredit";
 
 function examScopeForPath(pathname: string): ExamScope | undefined {
   if (/^\/tests\/anatomy\/?$/.test(pathname)) return "anatomy_tests";
@@ -82,6 +82,7 @@ export function App() {
         <Route path="/subjects/biochemistry/credit/questions" element={<BiochemistryQuestionsPage />} />
         <Route path="/subjects/biochemistry/credit/questions/:number" element={<BiochemistryAnswerPage />} />
         <Route path="/subjects/biochemistry/credit/tickets" element={<BiochemistryTicketsPage />} />
+        <Route path="/subjects/biochemistry/credit/tickets/:number" element={<BiochemistryTicketPage />} />
         <Route path="/subjects/:subjectId/sections/:sectionId" element={<SectionPage />} />
         <Route path="/subjects/:subjectId/sections/:sectionId/groups/:groupId" element={<GroupPage />} />
         <Route path="/materials/:subjectId/:sectionId/:materialId" element={<MaterialPage />} />
