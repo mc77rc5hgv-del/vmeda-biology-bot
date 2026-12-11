@@ -4,7 +4,7 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from services.biochemistry_credit import catalog as biochemistry_credit_catalog
+from services.biochemistry_credit import catalog as biochemistry_credit_catalog, ticket_catalog as biochemistry_ticket_catalog
 
 from .. import learning
 from ..deps import get_current_user_id, get_fresh_bot_module
@@ -45,7 +45,7 @@ async def dashboard(user_id: int = Depends(get_current_user_id), tb=Depends(get_
 async def navigation(body: LearningNavigationRequest, user_id: int = Depends(get_current_user_id)):
     match = re.fullmatch(
         r'/(?:subjects/[a-z_-]+(?:/sections/[\w-]+(?:/groups/[\w-]+)?)?|materials/[a-z_-]+/[\w-]+/[\w-]+'
-        r'|subjects/biochemistry/(?:program|credit(?:/(?:tickets|questions(?:/(?P<biochemistry_question>[1-9][0-9]*))?))?)'
+        r'|subjects/biochemistry/(?:program|credit(?:/(?:tickets(?:/(?P<biochemistry_ticket>[1-9][0-9]*))?|questions(?:/(?P<biochemistry_question>[1-9][0-9]*))?))?)'
         r'|tests/[a-z_-]+|histology/(?:diagnostics(?:/diagnostika_[1-5]/guess)?|specimens/[\w-]+'
         r'|exam(?:/(?:specimens|guess|tests(?:/[\w-]+)?|theory(?:/\d+)?))?))',
         body.path,
@@ -54,6 +54,9 @@ async def navigation(body: LearningNavigationRequest, user_id: int = Depends(get
         raise HTTPException(422, 'Некорректный учебный экран')
     number = match['biochemistry_question']
     if number is not None and int(number) > biochemistry_credit_catalog()['question_count']:
+        raise HTTPException(422, 'Некорректный учебный экран')
+    ticket_number = match['biochemistry_ticket']
+    if ticket_number is not None and int(ticket_number) > biochemistry_ticket_catalog()['ticket_count']:
         raise HTTPException(422, 'Некорректный учебный экран')
     return await asyncio.to_thread(learning.set_navigation, user_id, body.path)
 

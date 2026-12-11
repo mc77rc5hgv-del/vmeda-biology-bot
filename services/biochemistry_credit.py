@@ -13,6 +13,17 @@ def catalog() -> dict:
         return json.load(file)
 
 
+@lru_cache(maxsize=1)
+def ticket_catalog() -> dict:
+    with (CONTENT_DIR / "tickets.json").open(encoding="utf-8-sig") as file:
+        return json.load(file)
+
+
+def ticket(number: int) -> dict | None:
+    tickets = ticket_catalog()["tickets"]
+    return tickets[number - 1] if 1 <= number <= len(tickets) else None
+
+
 @lru_cache(maxsize=65)
 def question(number: int) -> dict | None:
     if not 1 <= number <= catalog()["question_count"]:
