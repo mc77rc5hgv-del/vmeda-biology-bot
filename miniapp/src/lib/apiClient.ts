@@ -1029,7 +1029,7 @@ export interface SubscriptionPlan {
   subject_options: { id: string; title: string; unavailable_reason: string | null }[];
 }
 export interface SubscriptionCatalog {
-  plans: SubscriptionPlan[]; sbp_available: boolean; sale_until?: string | null;
+  plans: SubscriptionPlan[]; sbp_available: boolean; sale_until?: string | null; sale_percent?: number | null;
   current: { active: boolean; tier_id: number | null; title: string | null; expires_at: string | null;
     benefits: string[]; ai_remaining: number | null; ai_limit: number | null; ai_period: string | null;
     access: { id: string; title: string; available: boolean }[] };
