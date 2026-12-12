@@ -751,6 +751,7 @@ ACTIVE_SUBSCRIPTION_TIERS = {
 ADMIN_GRANTABLE_TIERS = {t: cfg for t, cfg in SUBSCRIPTION_TIERS.items() if not cfg.get("retired")}
 
 DISCOUNT_RATE = 0.10  # разовая скидка 10% для пользователей без рефералов, промо-рассылкой
+SATURDAY_DISCOUNT_RATE = 0.25
 
 def discount_price(price: int) -> int:
     return round(price * (1 - DISCOUNT_RATE))
@@ -764,11 +765,24 @@ def subscription_sale_until() -> float:
 def subscription_sale_active() -> bool:
     return time.time() < subscription_sale_until()
 
+
+def subscription_sale_rate() -> float:
+    """Return the active campaign rate; older promotions keep their 10% default."""
+    try:
+        rate = float(tb.stats.get('subscription_sale_rate', DISCOUNT_RATE))
+    except (TypeError, ValueError):
+        rate = DISCOUNT_RATE
+    return rate if 0 < rate < 1 else DISCOUNT_RATE
+
+
+def sale_price(price: int) -> int:
+    return round(price * (1 - subscription_sale_rate()))
+
 def subscription_price(user_id: int | None, tier_id: int, method: str) -> int:
     price_key = "price_stars" if method == "stars" else "price_rub"
     price = SUBSCRIPTION_TIERS[tier_id][price_key]
     if subscription_sale_active() and tier_id in ACTIVE_SUBSCRIPTION_TIERS:
-        price = discount_price(price)
+        price = sale_price(price)
     if user_id is not None and tier_id == WINTER_TIER_ID and has_active_subscription(user_id):
         sub = get_subscription(user_id)
         if sub.get("tier") == ANATOMY_TEST_TIER_ID and sub.get("method") == method:

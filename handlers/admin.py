@@ -673,6 +673,8 @@ async def cb_admin_announce_exam_updates(callback: CallbackQuery):
         callback,
         study_announcements.winter_session_text,
         lambda: study_announcements.winter_session_keyboard(tb.MINIAPP_URL),
+        activates_subscription_sale=True,
+        subscription_sale_rate=0.25,
         photo_path=study_announcements.WINTER_SESSION_IMAGE,
     )
 
@@ -1122,7 +1124,9 @@ async def cb_admin_discount_promo_go(callback: CallbackQuery):
     import time
 
     previous = tb.stats.get('subscription_sale_until')
+    previous_rate = tb.stats.get('subscription_sale_rate')
     tb.stats['subscription_sale_until'] = time.time() + 24 * 60 * 60
+    tb.stats['subscription_sale_rate'] = 0.10
     try:
         await asyncio.wrap_future(tb.save_stats())
     except Exception:
@@ -1130,6 +1134,10 @@ async def cb_admin_discount_promo_go(callback: CallbackQuery):
             tb.stats.pop('subscription_sale_until', None)
         else:
             tb.stats['subscription_sale_until'] = previous
+        if previous_rate is None:
+            tb.stats.pop('subscription_sale_rate', None)
+        else:
+            tb.stats['subscription_sale_rate'] = previous_rate
         await callback.answer("Не удалось сохранить скидку. Рассылка не запущена.", show_alert=True)
         return
     await callback.answer("📣 Рассылка запущена!", show_alert=True)
