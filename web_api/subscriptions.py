@@ -91,6 +91,7 @@ def read_stars_payment(tb, payload, user_id, amount, currency):
     price = cfg.get('price_stars', 0)
     valid = {price}
     if tb.access.subscription_sale_active():
+        valid.add(tb.access.sale_price(price))
         valid.add(tb.access.discount_price(price))
     if price <= 0 or amount not in valid:
         raise ValueError('Сумма платежа не совпадает с ценой тарифа')

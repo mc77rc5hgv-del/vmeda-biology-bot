@@ -3945,7 +3945,7 @@ def get_subscription_menu_text(user_id: int) -> str:
     lines = [f"💎 <b>Подписка без рефералов</b>\n{DIVIDER}\n"]
     if access.subscription_sale_active():
         until = datetime.fromtimestamp(access.subscription_sale_until(), APP_TIMEZONE).strftime('%d.%m в %H:%M')
-        lines.append(f"🔥 <b>−10% на все тарифы до {until} МСК.</b> Цены ниже уже со скидкой.\n")
+        lines.append(f"🔥 <b>−{int(access.subscription_sale_rate() * 100)}% на все тарифы до {until} МСК.</b> Цены ниже уже со скидкой.\n")
     lines.append(
         "⚠️ Разработка и содержание бота требуют серьёзных затрат — поэтому в дополнение "
         "к бесплатному доступу за рефералов мы вынуждены были добавить платные подписки. "
@@ -4027,7 +4027,7 @@ def get_subscription_course_picker_text(user_id: int) -> str:
     lines = [f"💎 <b>Подписка без рефералов</b>\n{DIVIDER}\n"]
     if access.subscription_sale_active():
         until = datetime.fromtimestamp(access.subscription_sale_until(), APP_TIMEZONE).strftime('%d.%m в %H:%M')
-        lines.append(f"🔥 <b>−10% на все тарифы до {until} МСК.</b> Цена уже снижена в оплате СБП и Stars.\n")
+        lines.append(f"🔥 <b>−{int(access.subscription_sale_rate() * 100)}% на все тарифы до {until} МСК.</b> Цена уже снижена в оплате СБП и Stars.\n")
     status = get_my_subscription_status_block(user_id)
     if status:
         lines.append(status)
@@ -4053,7 +4053,7 @@ def get_subscription_course_tiers_text(user_id: int, course: str) -> str:
     lines = [f"💎 <b>Подписка — {_COURSE_TITLES.get(course, course)}</b>\n{DIVIDER}\n"]
     if access.subscription_sale_active():
         until = datetime.fromtimestamp(access.subscription_sale_until(), APP_TIMEZONE).strftime('%d.%m в %H:%M')
-        lines.append(f"🔥 <b>−10% до {until} МСК.</b> Цены ниже уже со скидкой.\n")
+        lines.append(f"🔥 <b>−{int(access.subscription_sale_rate() * 100)}% до {until} МСК.</b> Цены ниже уже со скидкой.\n")
     status = get_my_subscription_status_block(user_id)
     if status:
         lines.append(status)
@@ -4101,7 +4101,7 @@ def get_sub_tier_text(tier_id: int, user_id: int | None = None) -> str:
     for b in cfg["benefits"]:
         lines.append(f"• {b}")
     lines.append(f"\nЦена: {get_tier_price_line(cfg)}")
-    sale_price = (discount_price(cfg['regular_price_stars']) if access.subscription_sale_active()
+    sale_price = (access.sale_price(cfg['regular_price_stars']) if access.subscription_sale_active()
                   else cfg['regular_price_stars'])
     if cfg["price_stars"] != sale_price:
         lines.append("Стоимость недельного доступа зачтена при оплате в той же валюте.")
@@ -4181,7 +4181,7 @@ async def send_subscription_stars_invoice(
 ) -> None:
     from web_api.subscriptions import BOT_PREFIX, invoice_fields
 
-    amount = discount_price(SUBSCRIPTION_TIERS[tier_id]["price_stars"]) if discount else None
+    amount = access.sale_price(SUBSCRIPTION_TIERS[tier_id]["price_stars"]) if discount else None
     _, fields = invoice_fields(sys.modules[__name__], chat_id, tier_id, subject, prefix=BOT_PREFIX, amount=amount)
     fields["prices"] = [LabeledPrice(**price) for price in fields["prices"]]
     await bot.send_invoice(chat_id=chat_id, **fields)
@@ -4200,10 +4200,10 @@ async def _send_checkout_invoice(callback: CallbackQuery, tier_id: int, subject=
 def get_discount_offer_text(tier_id: int) -> str:
     cfg = SUBSCRIPTION_TIERS[tier_id]
     lines = [
-        f"🔥 <b>Скидка {int(DISCOUNT_RATE * 100)}% — специально для тебя!</b>\n{DIVIDER}\n",
+        f"🔥 <b>Скидка {int(access.subscription_sale_rate() * 100)}% — специально для тебя!</b>\n{DIVIDER}\n",
         f"{cfg['emoji']} <b>{cfg['title']}</b>\n",
         "Цена со скидкой: "
-        f"<b>{discount_price(cfg['price_stars'])}⭐</b> <s>{cfg['price_stars']}⭐</s>\n",
+        f"<b>{access.sale_price(cfg['price_stars'])}⭐</b> <s>{cfg['price_stars']}⭐</s>\n",
     ]
     lines += [f"• {b}" for b in cfg["benefits"]]
     lines.append("\n⏳ Скидка действует ограниченное время — не тяни с оплатой!\n\nВыбери способ оплаты:")
@@ -4213,7 +4213,7 @@ def get_discount_offer_keyboard(tier_id: int):
     cfg = SUBSCRIPTION_TIERS[tier_id]
     builder = InlineKeyboardBuilder()
     builder.button(
-        style="primary", text=f"⭐ Оплатить {discount_price(cfg['price_stars'])} звёзд",
+        style="primary", text=f"⭐ Оплатить {access.sale_price(cfg['price_stars'])} звёзд",
         callback_data=f"buy_sub_stars_discount:{tier_id}"
     )
     builder.adjust(1)
