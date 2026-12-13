@@ -22,10 +22,11 @@ import asyncio
 import os
 import re
 import time
+from datetime import timedelta
 from html import escape
 
 from aiogram import F, Router
-from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import telegram_bot as tb
@@ -69,6 +70,7 @@ def get_admin_menu():
     builder = InlineKeyboardBuilder()
     builder.button(text="📊 Статистика", callback_data="admin_stats")
     builder.button(text="📅 Статистика оплат по месяцам", callback_data="admin_monthly_payments")
+    builder.button(text="📆 CodeePay · оплаты по дням", callback_data="admin_codeepay_day:today")
     builder.button(text="🏦 Платежи СБП codeePay", callback_data="admin_sbp:0")
     builder.button(text="📥 Экспорт stats.json", callback_data="admin_export_stats")
     builder.button(text="👥 Список пользователей", callback_data="admin_userlist:0")
@@ -2082,6 +2084,72 @@ async def cb_payment_admin_panel(callback: CallbackQuery):
         parse_mode="HTML",
         reply_markup=get_payment_admin_menu_keyboard()
     )
+
+
+def get_codeepay_daily_keyboard(day):
+    builder = InlineKeyboardBuilder()
+    builder.button(text='← Предыдущий день', callback_data=f'admin_codeepay_day:{day - timedelta(days=1):%Y-%m-%d}')
+    builder.button(text='Следующий день →', callback_data=f'admin_codeepay_day:{day + timedelta(days=1):%Y-%m-%d}')
+    builder.button(text='📅 Ввести дату', callback_data='admin_codeepay_date_prompt')
+    builder.button(text='Сегодня', callback_data='admin_codeepay_day:today')
+    builder.button(text='🔙 Админ-панель', callback_data='admin_panel')
+    return builder.adjust(2, 2, 1).as_markup()
+
+
+async def send_codeepay_daily_report(message, day, *, edit=False):
+    from services.payments.daily_report import day_bounds, plain_report, report_summary, report_text
+    from services.payments.runtime import runtime
+
+    service = runtime(tb)
+    if not service:
+        await message.answer('Журнал CodeePay сейчас недоступен. Повтори запрос позже.')
+        return
+    try:
+        rows = service.ledger.paid_for_interval(*day_bounds(day))
+    except Exception:
+        tb.logger.exception('CodeePay daily report read failed')
+        await message.answer('Не удалось прочитать журнал CodeePay. Повтори запрос позже.')
+        return
+    titles = {tier_id: cfg['short'] for tier_id, cfg in tb.SUBSCRIPTION_TIERS.items()}
+    body = report_text(day, rows, titles)
+    keyboard = get_codeepay_daily_keyboard(day)
+    if len(body.encode('utf-16-le')) // 2 > 3800:
+        document = BufferedInputFile(plain_report(body).encode('utf-8'), filename=f'codeepay-{day:%Y-%m-%d}.txt')
+        caption = f'🏦 <b>CodeePay · {day:%d.%m.%Y}</b>\n{report_summary(day, rows)}\nПолный список — в файле.'
+        await message.answer_document(document, caption=caption, parse_mode='HTML', reply_markup=keyboard)
+    elif edit:
+        await tb.safe_edit_text(message, body, parse_mode='HTML', reply_markup=keyboard)
+    else:
+        await message.answer(body, parse_mode='HTML', reply_markup=keyboard)
+
+
+@router.callback_query(F.data.startswith('admin_codeepay_day:'))
+async def cb_admin_codeepay_day(callback: CallbackQuery):
+    if not tb.is_admin(callback.from_user.id) or callback.message.chat.type != 'private':
+        await callback.answer('Нет доступа', show_alert=True)
+        return
+    from services.payments.daily_report import parse_report_date
+
+    raw = callback.data.partition(':')[2]
+    try:
+        day = tb.datetime.now(tb.APP_TIMEZONE).date() if raw == 'today' else parse_report_date(raw)
+    except ValueError:
+        await callback.answer('Некорректная дата', show_alert=True)
+        return
+    tb.ADMIN_PENDING.pop(callback.from_user.id, None)
+    await callback.answer()
+    await send_codeepay_daily_report(callback.message, day, edit=True)
+
+
+@router.callback_query(F.data == 'admin_codeepay_date_prompt')
+async def cb_admin_codeepay_date_prompt(callback: CallbackQuery):
+    if not tb.is_admin(callback.from_user.id) or callback.message.chat.type != 'private':
+        await callback.answer('Нет доступа', show_alert=True)
+        return
+    tb.ADMIN_PENDING[callback.from_user.id] = {'action': 'codeepay_daily_date'}
+    await callback.answer()
+    await callback.message.answer('Пришли дату отчёта, например <b>14.12.2026</b>. Сутки считаются по Москве.',
+                                  parse_mode='HTML', reply_markup=get_admin_back_keyboard())
 
 
 @router.callback_query(F.data.startswith("admin_sbp:"))

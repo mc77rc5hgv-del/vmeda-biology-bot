@@ -197,6 +197,29 @@ class BillingLedger:
                       sum(net_minor) AS net_minor, sum(fee_minor) AS fee_minor
                       FROM orders GROUP BY month,kind,state ORDER BY month DESC,kind,state''')]
 
+    def paid_for_interval(self, start: float, end: float):
+        """One verified payment per order, dated by its first durable paid event.
+
+        Creation time and later review/resolution events must not move or duplicate
+        a payment across daily reports.
+        """
+        if end <= start:
+            raise ValueError('Invalid payment report interval')
+        with self.connect() as db:
+            return [dict(row) for row in db.execute('''
+                WITH first_paid AS (
+                    SELECT order_id, MIN(at) AS paid_at FROM events
+                    WHERE state IN ('confirmed', 'applied', 'review', 'resolved_keep')
+                    GROUP BY order_id
+                )
+                SELECT o.id, o.user_id, o.username, o.kind, o.tier_id, o.subject,
+                       o.amount_minor, o.net_minor, o.fee_minor, o.state, p.paid_at
+                FROM first_paid AS p JOIN orders AS o ON o.id = p.order_id
+                WHERE p.paid_at >= ? AND p.paid_at < ? AND o.charge_id IS NOT NULL
+                  AND o.state IN ('confirmed', 'applied', 'review', 'resolved_keep')
+                ORDER BY p.paid_at, o.id
+            ''', (start, end))]
+
     @staticmethod
     def public(row):
         return {'kind': row.get('kind', 'subscription'), **{key: row[key] for key in ('id', 'tier_id', 'subject', 'amount_minor', 'source', 'created', 'state', 'reason', 'net_minor', 'fee_minor', 'url')}}

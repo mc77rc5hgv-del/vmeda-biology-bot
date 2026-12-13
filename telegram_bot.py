@@ -3107,6 +3107,19 @@ async def handle_admin_pending_action(message: Message):
     if not is_admin(admin_id) or action == 'broadcast_preview':
         raise SkipHandler
 
+    if action == 'codeepay_daily_date':
+        if message.chat.type != 'private':
+            raise SkipHandler
+        from services.payments.daily_report import parse_report_date
+        try:
+            day = parse_report_date(message.text)
+        except ValueError as exc:
+            await message.answer(str(exc))
+            return
+        ADMIN_PENDING.pop(admin_id, None)
+        await admin_handlers.send_codeepay_daily_report(message, day)
+        return
+
     if action in ("account_block", "account_unblock"):
         await admin_handlers.prepare_account_block(message, pending)
         return
