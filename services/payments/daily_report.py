@@ -54,7 +54,7 @@ def report_text(day: date, rows: list[dict], tier_titles: dict[int, str] | None 
         if kind == 'badge':
             product = 'бейджики'
         elif kind == 'manual':
-            reference = (row.get('subject') or '').strip()[:28]
+            reference = ' '.join((row.get('subject') or '').split())[:28]
             product = 'ручной счёт' + (f' · {escape(reference)}' if reference else '')
         else:
             product = escape(tier_titles.get(row['tier_id'], f"тариф {row['tier_id']}"))

@@ -2104,11 +2104,16 @@ async def send_codeepay_daily_report(message, day, *, edit=False):
     if not service:
         await message.answer('Журнал CodeePay сейчас недоступен. Повтори запрос позже.')
         return
-    rows = service.ledger.paid_for_interval(*day_bounds(day))
+    try:
+        rows = service.ledger.paid_for_interval(*day_bounds(day))
+    except Exception:
+        tb.logger.exception('CodeePay daily report read failed')
+        await message.answer('Не удалось прочитать журнал CodeePay. Повтори запрос позже.')
+        return
     titles = {tier_id: cfg['short'] for tier_id, cfg in tb.SUBSCRIPTION_TIERS.items()}
     body = report_text(day, rows, titles)
     keyboard = get_codeepay_daily_keyboard(day)
-    if len(body) > 4000:
+    if len(body.encode('utf-16-le')) // 2 > 3800:
         document = BufferedInputFile(plain_report(body).encode('utf-8'), filename=f'codeepay-{day:%Y-%m-%d}.txt')
         caption = f'🏦 <b>CodeePay · {day:%d.%m.%Y}</b>\n{report_summary(day, rows)}\nПолный список — в файле.'
         await message.answer_document(document, caption=caption, parse_mode='HTML', reply_markup=keyboard)
