@@ -84,6 +84,23 @@ async def main():
     assert send.await_args.args[1] == day
     assert send.await_args.kwargs['edit'] is True
 
+    message = SimpleNamespace(answer=AsyncMock(), answer_document=AsyncMock())
+    service = SimpleNamespace(ledger=SimpleNamespace(paid_for_interval=lambda *_: rows))
+    with patch('services.payments.runtime.runtime', return_value=service):
+        await admin.send_codeepay_daily_report(message, day)
+    assert message.answer.await_count == 1
+    assert 'Оплат: 2' in message.answer.await_args.args[0]
+    assert message.answer_document.await_count == 0
+
+    long_rows = rows * 200
+    service.ledger.paid_for_interval = lambda *_: long_rows
+    message.answer.reset_mock()
+    with patch('services.payments.runtime.runtime', return_value=service):
+        await admin.send_codeepay_daily_report(message, day)
+    assert message.answer.await_count == 0
+    assert message.answer_document.await_count == 1
+    assert 'Оплат: 400' in message.answer_document.await_args.kwargs['caption']
+
 
 if __name__ == '__main__':
     asyncio.run(main())
