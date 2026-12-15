@@ -25,7 +25,7 @@ def rpc_client():
 OPERATIONS = frozenset({
     'touch_material', 'set_material_flag', 'record_quiz_attempt', 'record_histology_attempt',
     'set_navigation', 'get_histology_mistake_ids', 'get_histology_stats', 'get_state', 'get_dashboard',
-    'create_anatomy_run', 'get_anatomy_run', 'active_anatomy_run', 'answer_anatomy_run',
+    'create_anatomy_run', 'get_anatomy_run', 'active_anatomy_run', 'answer_anatomy_run', 'finish_anatomy_run',
     'get_anatomy_mistakes', 'get_anatomy_scores',
 })
 router = APIRouter(prefix='/internal/sync/learning', tags=['internal'])

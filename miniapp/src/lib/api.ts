@@ -26,6 +26,7 @@ import type {
 } from "./types";
 
 export { enterSubject, startAnatomyRun, activeAnatomyRun, answerAnatomyRun,
+  finishAnatomyRun,
   fetchAnatomyPreferences, setAnatomyPreferences, fetchAnatomyRatings } from "./apiClient";
 
 // Искусственная задержка — чтобы skeleton-состояния (§17 ТЗ) были видны и проверяемы уже на

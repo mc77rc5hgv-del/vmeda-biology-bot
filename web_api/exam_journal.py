@@ -125,6 +125,26 @@ def answer_anatomy_run(user_id: int, run_id: str, position: int, question_num: i
     return {'correct': bool(correct), 'duplicate': False}
 
 
+def finish_anatomy_run(user_id: int, run_id: str):
+    """Finalize the answered prefix; an unfinished tail is never scored as incorrect."""
+    with closing(_connection()) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute('SELECT queue, finished_at FROM anatomy_runs WHERE id=? AND user_id=?', (run_id, user_id)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail='Попытка не найдена')
+        answered = conn.execute('SELECT COUNT(*) FROM anatomy_answers WHERE run_id=?', (run_id,)).fetchone()[0]
+        if answered == 0:
+            raise HTTPException(status_code=409, detail='Ответь хотя бы на один вопрос')
+        if row['finished_at'] is None:
+            # A partial part cannot enter the ranking for a completed part.
+            partial = answered < len(json.loads(row['queue']))
+            conn.execute(
+                'UPDATE anatomy_runs SET finished_at=?, rating=CASE WHEN ? THEN 0 ELSE rating END WHERE id=?',
+                (_now(), int(partial), run_id),
+            )
+    return get_anatomy_run(user_id, run_id)
+
+
 def get_anatomy_mistakes(user_id: int, bank_version: str = 'legacy_1040'):
     with closing(_connection()) as conn:
         rows = conn.execute('''SELECT question_num, correct FROM anatomy_answers a
@@ -138,12 +158,14 @@ def get_anatomy_mistakes(user_id: int, bank_version: str = 'legacy_1040'):
 def get_anatomy_scores(user_id: int, kind: str):
     # user_id is required even for the shared ranking RPC: the caller must be authenticated.
     with closing(_connection()) as conn:
-        rows = conn.execute('''SELECT r.user_id, r.id, COUNT(*) total, SUM(a.correct) correct
+        rows = conn.execute('''SELECT r.user_id, r.id, r.queue, COUNT(*) total, SUM(a.correct) correct
           FROM anatomy_runs r JOIN anatomy_answers a ON a.run_id=r.id
           WHERE r.finished_at IS NOT NULL AND r.kind=? AND (r.rating=1 OR r.kind='flash')
           GROUP BY r.id''', (kind,)).fetchall()
     scores = {}
     for row in rows:
+        if kind == 'flash' and row['total'] < len(json.loads(row['queue'])):
+            continue
         uid = str(row['user_id'])
         if kind == 'flash':
             entry = scores.setdefault(uid, {'best_correct': 0, 'best_total': 0, 'attempts': 0})

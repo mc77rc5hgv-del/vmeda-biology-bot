@@ -16,6 +16,7 @@ class Start(BaseModel):
     kind: str = 'part'
     part_id: int | None = None
     rating: bool = False
+    from_run_id: str | None = None
 
 
 class Answer(BaseModel):
@@ -96,9 +97,15 @@ async def start(body: Start, user_id: int = Depends(get_current_user_id), tb=Dep
         pool = [q['num'] for p in tb.ANATOMY_EXAM_TEST_PARTS for q in p['questions']]
         nums = random.sample(pool, min(50, len(pool)))
     elif body.kind == 'mistakes':
-        nums = await asyncio.to_thread(
-            learning.get_anatomy_mistakes, user_id, tb.ANATOMY_EXAM_BANK_VERSION
-        )
+        if body.from_run_id:
+            previous = await asyncio.to_thread(learning.get_anatomy_run, user_id, body.from_run_id)
+            if previous.get('bank_version') != tb.ANATOMY_EXAM_BANK_VERSION or not previous['finished_at']:
+                raise HTTPException(status_code=409, detail='Сначала заверши текущую попытку')
+            nums = [saved['question_num'] for saved in previous['answers'] if not saved['correct']]
+        else:
+            nums = await asyncio.to_thread(
+                learning.get_anatomy_mistakes, user_id, tb.ANATOMY_EXAM_BANK_VERSION
+            )
         if not nums:
             raise HTTPException(status_code=409, detail='Ошибок для повторения нет')
     else:
@@ -114,6 +121,14 @@ async def start(body: Start, user_id: int = Depends(get_current_user_id), tb=Dep
         tb.ANATOMY_EXAM_BANK_VERSION,
     )
     return _public(tb, run)
+
+
+@router.post('/runs/{run_id}/finish')
+async def finish(run_id: str, user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
+    run = await asyncio.to_thread(learning.get_anatomy_run, user_id, run_id)
+    if run.get('bank_version') != tb.ANATOMY_EXAM_BANK_VERSION:
+        raise HTTPException(status_code=409, detail='Версия банка изменилась. Начни новую попытку.')
+    return _public(tb, await asyncio.to_thread(learning.finish_anatomy_run, user_id, run_id))
 
 
 @router.get('/runs/active')
