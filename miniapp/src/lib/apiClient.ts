@@ -10,6 +10,7 @@ import type {
   AnatomyExamPart,
   AnatomyExamQuestion,
   AnatomyRun,
+  AnatomyRunSummary,
   ContentSection,
   DashboardStats,
   HistologyCatalog,
@@ -374,6 +375,12 @@ export async function startAnatomyRun(kind: AnatomyRun["kind"], partId?: number,
 export async function activeAnatomyRun(): Promise<AnatomyRun | null> {
   const run = await apiFetch<AnatomyRunWire | null>("/api/v1/anatomy/exam/runs/active");
   return run ? toRun(run) : null;
+}
+export function fetchUnfinishedAnatomyRuns(): Promise<AnatomyRunSummary[]> {
+  return apiFetch("/api/v1/anatomy/exam/runs/unfinished");
+}
+export async function fetchAnatomyRun(runId: string): Promise<AnatomyRun> {
+  return toRun(await apiFetch<AnatomyRunWire>(`/api/v1/anatomy/exam/runs/${encodeURIComponent(runId)}`));
 }
 export async function answerAnatomyRun(runId: string, position: number, selectedIndex: number): Promise<AnatomyExamAnswerResult> {
   const wire = await apiFetch<AnatomyExamAnswerWire>(`/api/v1/anatomy/exam/runs/${encodeURIComponent(runId)}/answer`, {method: "POST", body: JSON.stringify({position, selected_index: selectedIndex})});
