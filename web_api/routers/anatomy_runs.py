@@ -96,6 +96,11 @@ async def start(body: Start, user_id: int = Depends(get_current_user_id), tb=Dep
     elif body.kind == 'flash':
         pool = [q['num'] for p in tb.ANATOMY_EXAM_TEST_PARTS for q in p['questions']]
         nums = random.sample(pool, min(50, len(pool)))
+    elif body.kind == 'exam':
+        pool = {q['num'] for p in tb.ANATOMY_EXAM_TEST_PARTS for q in p['questions']}
+        if len(pool) < 100:
+            raise HTTPException(status_code=503, detail='Недостаточно вопросов для экзамена')
+        nums = random.sample(sorted(pool), 100)
     elif body.kind == 'mistakes':
         if body.from_run_id:
             previous = await asyncio.to_thread(learning.get_anatomy_run, user_id, body.from_run_id)
@@ -155,7 +160,9 @@ async def unfinished(user_id: int = Depends(get_current_user_id), tb=Depends(get
             part = part_by_question.get(run['first_question_num'])
             run['title'] = part['title'] if part else 'Тематическая часть'
         elif run['kind'] == 'flash':
-            run['title'] = 'Флеш-тест'
+            run['title'] = 'Тренировка · флеш-тест'
+        elif run['kind'] == 'exam':
+            run['title'] = 'Экзамен'
         else:
             run['title'] = 'Работа над ошибками'
     return runs

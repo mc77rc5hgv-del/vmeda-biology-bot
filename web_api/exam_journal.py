@@ -58,7 +58,7 @@ def create_anatomy_run(
     run_id: str | None = None,
     bank_version: str = 'legacy_1040',
 ):
-    if (source not in {'bot', 'miniapp'} or kind not in {'part', 'flash', 'mistakes'}
+    if (source not in {'bot', 'miniapp'} or kind not in {'part', 'flash', 'exam', 'mistakes'}
             or not queue or len(queue) > 2000 or not bank_version or len(bank_version) > 80):
         raise HTTPException(status_code=422, detail='Некорректная попытка')
     run_id = run_id or uuid.uuid4().hex
