@@ -73,11 +73,12 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
             after = client.get(gateway_url+'/api/v1/histology/exam/stats', headers=headers).json()['attempts']
             assert after == before + 1, (before, after)
             page.goto(base + '/#/tests/anatomy')
-            page.get_by_role('button', name=re.compile('Продолжить ·')).click()
+            page.get_by_role('button', name=re.compile(r'Решено 1 из \d+ · продолжить с вопроса 2\b')).click()
             page.get_by_role('radio').first.click()
             page.get_by_role('button', name='Следующий вопрос', exact=True).wait_for()
             page.reload()
-            page.get_by_role('button', name=re.compile('Продолжить ·')).click()
+            page.get_by_role('button', name=re.compile(r'Решено 2 из \d+ · продолжить с вопроса 3\b')).click()
+            page.get_by_role('radio').first.wait_for()
             active = client.get(gateway_url+'/api/v1/anatomy/exam/runs/active', headers=headers).json()
             assert active['answered'] == 2, active
             assert not errors, errors
