@@ -5,13 +5,64 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
+from aiogram.types import Update
+
 from _bootstrap import tb
 from handlers import admin
 from services import admin_broadcast, study_announcements
 from services.biochemistry_credit import ticket_catalog
 
 
+async def check_winter_link():
+    user = {"id": 771101, "is_bot": False, "first_name": "Learner"}
+    message = {"message_id": 1, "chat": {"id": user["id"], "type": "private"},
+               "from": user, "date": 1797300000, "text": "/start winter"}
+    now = tb.NOV_1_2026_CUTOFF + 86400
+    until = now + 3600
+
+    def check_offers(sent, discounted):
+        assert isinstance(sent, (SendMessage, EditMessageText)) and sent.chat_id == user["id"]
+        assert "Зимняя сессия · 2 курс" in sent.text
+        assert len(sent.text) < 4096 and ("−10%" in sent.text) == discounted
+        buttons = [b for row in sent.reply_markup.inline_keyboard for b in row
+                   if b.callback_data and b.callback_data.startswith("sub_tier:")]
+        assert [b.callback_data for b in buttons] == [f"sub_tier:{t}" for t in study_announcements.OFFER_TIER_IDS]
+        for button, tier in zip(buttons, study_announcements.OFFER_TIER_IDS, strict=True):
+            price = tb.SUBSCRIPTION_TIERS[tier]["price_stars"]
+            expected = round(price * 0.9) if discounted else price
+            assert f"{expected}⭐" in button.text
+
+    with patch.object(tb.bot.session, "make_request", AsyncMock(return_value=True)) as transport, \
+         patch.object(tb, "save_stats"), patch.object(tb, "is_subscribed", AsyncMock(return_value=True)) as member, \
+         patch.object(tb.time, "time", return_value=now) as clock, \
+         patch.dict(tb.stats, subscription_sale_until=until, subscription_sale_rate=0.10):
+        async def send_update(number, **body):
+            transport.reset_mock()
+            await tb.dp.feed_update(tb.bot, Update.model_validate({"update_id": number, **body}))
+            return transport.await_args.args[1] if transport.await_count else None
+
+        check_offers(await send_update(1, message=message), True)
+        member.return_value = False
+        prompt = await send_update(2, message=message)
+        retry = prompt.reply_markup.inline_keyboard[-1][0].callback_data
+        assert retry == "subscription_course:winter"
+        callback = {"id": "check", "from": user, "chat_instance": "test", "message": message, "data": retry}
+        denied = await send_update(3, callback_query=callback)
+        assert isinstance(denied, AnswerCallbackQuery) and denied.show_alert
+        member.return_value = True
+        check_offers(await send_update(4, callback_query=callback), True)
+        assert tb.access.subscription_sale_until() == until
+        clock.return_value = until
+        check_offers(await send_update(5, message=message), False)
+        assert not tb.access.subscription_sale_active()
+        assert await send_update(6, message={**message, "chat": {"id": -77, "type": "group"}}) is None
+        clock.return_value = tb.NOV_1_2026_CUTOFF - 86400
+        assert tb._course_tier_ids("winter") == study_announcements.OFFER_TIER_IDS
+
+
 async def main():
+    await check_winter_link()
     text = study_announcements.winter_session_text()
     tickets = ticket_catalog()["tickets"]
     assert len(tickets) == 22
