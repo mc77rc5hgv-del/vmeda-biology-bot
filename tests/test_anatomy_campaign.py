@@ -12,6 +12,7 @@ from web_api.subscriptions import invoice_fields, make_payload, pre_checkout
 
 async def main():
     admin = next(iter(tb.ADMIN_IDS))
+    tb.stats['total_users'].add(admin)
     text = announcement.anatomy_test_campaign_text()
     buttons = announcement.anatomy_test_campaign_keyboard().inline_keyboard
     assert broadcast.visible_length(text) <= 1024

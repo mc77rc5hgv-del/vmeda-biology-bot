@@ -55,6 +55,7 @@ async def main():
     assert admin_broadcast.unpack_draft(draft.token, admin_broadcast.pack_draft(draft)).subscription_sale_rate == 0.25
 
     admin_id = next(iter(tb.ADMIN_IDS))
+    tb.stats['total_users'].add(admin_id)
     before_until = tb.stats.get('subscription_sale_until')
     before_rate = tb.stats.get('subscription_sale_rate')
     saved = Future()

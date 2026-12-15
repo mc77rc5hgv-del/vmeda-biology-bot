@@ -1,6 +1,7 @@
 """Mocked Telegram delivery; isolated statistics from _bootstrap."""
 import asyncio
 import copy
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -35,6 +36,13 @@ async def main():
     b.ALBUM_DELAY = 0.01
     b.drafts.clear(); b.albums.clear(); tb.ADMIN_PENDING.clear()
     original = copy.deepcopy(tb.stats)
+    tb.stats['total_users'] = {111, 222, 333, 444}
+    tb.stats['subscriptions'] = {
+        '111': {'tier': 31, 'expires': tb.time.time() + 3600},
+        '222': {'tier': 21, 'expires': None},
+        '333': {'tier': 21, 'expires': tb.time.time() - 1},
+    }
+    tb.stats['exam_trial_access']['444'] = tb.time.time() + 3600
     # Photo and video captions remain attached; no extra text message to recipients.
     photo = b.build_draft([message(1,kind='photo',caption='Фото & текст')])
     await b.deliver(mocked,10,photo)
@@ -138,8 +146,29 @@ async def main():
     assert mocked.send_photo.await_args.kwargs['reply_markup'] == exam.reply_markup
     assert not mocked.send_message.called
     assert mocked.send_media_group.await_count == count
-    confirm_button = exam_preview.answer.await_args.kwargs['reply_markup'].inline_keyboard[0][0]
-    assert confirm_button.callback_data == 'admin_broadcast_go:' + exam.token
+    def buttons(call):
+        return {button.callback_data: button.text for row in call.kwargs['reply_markup'].inline_keyboard
+                for button in row}
+    controls = buttons(exam_preview.answer.await_args)
+    assert controls['admin_broadcast_edit:all:' + exam.token].startswith('✅')
+    assert controls['admin_broadcast_go:' + exam.token].endswith('4')
+    # Switching a photo preset refreshes only the private controls and retires the old send button.
+    exam_preview.edit_text = AsyncMock()
+    exam_cb.data = 'admin_broadcast_edit:unsubscribed:' + exam.token
+    await tb.admin_handlers.cb_admin_broadcast_edit(exam_cb)
+    filtered = b.drafts[ADMIN]
+    controls = buttons(exam_preview.edit_text.await_args)
+    assert filtered.exclude_subscribers and filtered.token != exam.token
+    assert controls['admin_broadcast_edit:unsubscribed:' + filtered.token].startswith('✅')
+    assert controls['admin_broadcast_go:' + filtered.token].endswith('2')
+    assert mocked.send_photo.await_count == 1 and not mocked.send_message.called
+    assert filtered.reply_markup == exam.reply_markup and filtered.media == exam.media
+    exam_cb.data = 'admin_broadcast_go:' + exam.token
+    await b.confirm(tb, exam_cb)
+    assert b.drafts[ADMIN] is filtered and not b.jobs and not b.busy
+    exam_cb.data = 'admin_broadcast_edit:all:' + filtered.token
+    await b.edit(tb, exam_cb)
+    assert not b.drafts[ADMIN].exclude_subscribers
     assert tb.stats == before_preview and not b.jobs and not b.busy
 
     # Each text template enters the same editor with its own public navigation.
@@ -354,6 +383,69 @@ async def main():
     await tb.handle_admin_pending_action(incoming(34, text='без кнопок'))
     assert b.drafts[ADMIN].reply_markup is None and 'reply_markup' not in mocked.send_photo.await_args.kwargs
     assert not b.jobs and tb.stats == before_preview
+
+    # "All" still reaches subscribers. In filtered mode only the expired and trial users qualify.
+    with patch.object(tb, 'safe_edit_text', AsyncMock()), patch.object(tb, 'save_stats', Mock()), \
+            patch.object(b.asyncio, 'sleep', instant):
+        for exclude, expected in ((False, [111, 222, 333, 444]), (True, [333, 444])):
+            sample = replace(photo, token=b.secrets.token_hex(8), exclude_subscribers=exclude)
+            b.drafts[ADMIN] = sample
+            exam_cb.data = 'admin_broadcast_go:' + sample.token
+            mocked.send_photo.reset_mock()
+            await b.confirm(tb, exam_cb)
+            await asyncio.gather(*b.jobs)
+            assert [call.args[0] for call in mocked.send_photo.await_args_list] == expected
+        # A subscription can start while Telegram is asking the bot to wait before retrying.
+        async def subscribe_during_wait(_):
+            tb.stats['subscriptions']['333']['expires'] = None
+        retry = replace(photo, token=b.secrets.token_hex(8), exclude_subscribers=True)
+        journal.create(retry.token, ADMIN, b.pack_draft(retry), [333])
+        limited = TelegramRetryAfter(method=SendPhoto(chat_id=333, photo='photo'), message='Retry', retry_after=0)
+        with patch.object(b.asyncio, 'sleep', subscribe_during_wait), \
+                patch.object(mocked, 'send_photo', AsyncMock(side_effect=limited)) as attempt:
+            await b.send_all(tb, status, retry, journal)
+            assert attempt.await_count == 1 and journal.counts(retry.token) == {'subscribed': 1}
+    tb.stats.clear(); tb.stats.update(copy.deepcopy(before_preview))
+
+    # A filtered custom campaign keeps its audience during edits and after restarting the worker.
+    b.drafts[ADMIN] = draft
+    exam_cb.data = f'admin_broadcast_edit:unsubscribed:{draft.token}'
+    await b.edit(tb, exam_cb)
+    filtered = b.drafts[ADMIN]
+    exam_cb.data = f'admin_broadcast_edit:text:{filtered.token}'
+    await b.edit(tb, exam_cb)
+    await tb.handle_admin_pending_action(incoming(35, text='Изменённая подпись'))
+    filtered = b.drafts[ADMIN]
+    assert filtered.exclude_subscribers and set(b.recipients_for(tb, filtered)) == {333, 444}
+    legacy = json.loads(b.pack_draft(filtered))
+    legacy.pop('exclude_subscribers')
+    assert not b.unpack_draft('old', json.dumps(legacy)).exclude_subscribers
+    tb.stats['subscriptions']['333']['expires'] = None  # Purchased after preview.
+    exam_cb.data = f'admin_broadcast_go:{filtered.token}'
+    with patch.object(b, 'send_all', AsyncMock()) as sent:
+        await b.confirm(tb, exam_cb)
+        await asyncio.gather(*b.jobs)
+        journal = sent.await_args.args[3]
+        assert [row['user_id'] for row in journal.recipients(filtered.token)] == [444]
+    b.busy = False
+    tb.stats['subscriptions']['444'] = {'tier': 31, 'expires': None}
+    mocked.send_photo.reset_mock()
+    with patch.object(tb, 'safe_edit_text', AsyncMock()) as summary, patch.object(tb, 'save_stats', Mock()):
+        exam_cb.data = 'admin_broadcast_resume:' + filtered.token
+        await b.show_reports(tb, exam_cb, resume=True)
+        await asyncio.gather(*b.jobs)
+        assert not mocked.send_photo.called
+        assert journal.counts(filtered.token) == {'subscribed': 1}
+        assert 'Пропущено из-за действующей подписки: 1' in summary.await_args.args[1]
+    # No empty campaign, discount activation or silent fallback to the full list.
+    empty = replace(filtered, token=b.secrets.token_hex(8), activates_subscription_sale=True)
+    b.drafts[ADMIN] = empty
+    exam_cb.data = 'admin_broadcast_go:' + empty.token
+    with patch.object(tb, 'save_stats', Mock()) as saved:
+        await b.confirm(tb, exam_cb)
+        assert not saved.called and not b.jobs and not b.busy
+        assert b.drafts[ADMIN] is empty and journal.campaign(empty.token, ADMIN) is None
+    tb.stats.clear(); tb.stats.update(copy.deepcopy(before_preview))
 
     # Rate limits retry the same recipient; failures never remove users/data.
     tb.stats['total_users'] = {111, 222, 333, 444, 555}
