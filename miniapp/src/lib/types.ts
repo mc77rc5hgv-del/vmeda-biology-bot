@@ -155,6 +155,14 @@ export interface AnatomyRun {
   answers: AnatomyRunAnswer[];
 }
 
+export interface AnatomyRunSummary {
+  id: string;
+  kind: AnatomyRun["kind"];
+  title: string;
+  answered: number;
+  total: number;
+}
+
 export interface AnatomyExamAnswerResult {
   correct: boolean;
   correctIndex: number;

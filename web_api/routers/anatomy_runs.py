@@ -141,6 +141,26 @@ async def active(user_id: int = Depends(get_current_user_id), tb=Depends(get_fre
     )
 
 
+@router.get('/runs/unfinished')
+async def unfinished(user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
+    runs = await asyncio.to_thread(
+        learning.unfinished_anatomy_runs, user_id, 'miniapp', tb.ANATOMY_EXAM_BANK_VERSION
+    )
+    part_by_question = {
+        question['num']: part for part in tb.ANATOMY_EXAM_TEST_PARTS
+        for question in part['questions']
+    }
+    for run in runs:
+        if run['kind'] == 'part':
+            part = part_by_question.get(run['first_question_num'])
+            run['title'] = part['title'] if part else 'Тематическая часть'
+        elif run['kind'] == 'flash':
+            run['title'] = 'Флеш-тест'
+        else:
+            run['title'] = 'Работа над ошибками'
+    return runs
+
+
 @router.get('/runs/{run_id}')
 async def get(run_id: str, user_id: int = Depends(get_current_user_id), tb=Depends(get_fresh_bot_module)):
     return _public(tb, await asyncio.to_thread(learning.get_anatomy_run, user_id, run_id))

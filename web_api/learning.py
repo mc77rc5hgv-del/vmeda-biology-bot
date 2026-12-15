@@ -20,6 +20,7 @@ from .exam_journal import (
     create_anatomy_run as create_anatomy_run,
     get_anatomy_run as get_anatomy_run,
     active_anatomy_run as active_anatomy_run,
+    unfinished_anatomy_runs as unfinished_anatomy_runs,
     answer_anatomy_run as answer_anatomy_run,
     finish_anatomy_run as finish_anatomy_run,
     get_anatomy_mistakes as get_anatomy_mistakes,

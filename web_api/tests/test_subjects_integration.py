@@ -520,6 +520,21 @@ def test_anatomy_partial_finish_and_mistakes_from_only_that_run(monkeypatch, tmp
     assert 'correct_index' not in review.json()['questions'][0]
 
 
+def test_anatomy_unfinished_list_keeps_each_part_accessible(monkeypatch, tmp_path):
+    monkeypatch.setenv('MINIAPP_LEARNING_DB', str(tmp_path / 'anatomy_multiple.sqlite3'))
+    headers = _auth_headers(next(iter(tb.ADMIN_IDS)))
+    first = client.post('/api/v1/anatomy/exam/runs', headers=headers,
+                        json={'kind': 'part', 'part_id': 1}).json()
+    second = client.post('/api/v1/anatomy/exam/runs', headers=headers,
+                         json={'kind': 'part', 'part_id': 4}).json()
+    response = client.get('/api/v1/anatomy/exam/runs/unfinished', headers=headers)
+    assert response.status_code == 200, response.text
+    pending = response.json()
+    assert {item['id'] for item in pending} == {first['id'], second['id']}
+    assert all(item['title'] and item['answered'] == 0 for item in pending)
+    assert client.get(f"/api/v1/anatomy/exam/runs/{first['id']}", headers=headers).status_code == 200
+
+
 def test_anatomy_exam_flash_returns_fifty_unique_questions():
     response = client.get("/api/v1/anatomy/exam/flash", headers=_auth_headers(next(iter(tb.ADMIN_IDS))))
     assert response.status_code == 200, response.text

@@ -59,6 +59,19 @@ def test_partial_anatomy_result_is_resumable_until_finished_and_never_ranks_as_f
         learning.answer_anatomy_run(123, run['id'], 2, 3, 'а', True)
     assert error.value.status_code == 409
 
+
+def test_multiple_anatomy_parts_remain_independently_resumable():
+    first = learning.create_anatomy_run(123, 'miniapp', 'part', False, [1, 2])
+    learning.answer_anatomy_run(123, first['id'], 0, 1, 'а', True)
+    second = learning.create_anatomy_run(123, 'miniapp', 'part', False, [51, 52])
+    pending = learning.unfinished_anatomy_runs(123)
+    assert {run['id'] for run in pending} == {first['id'], second['id']}
+    assert next(run for run in pending if run['id'] == first['id'])['answered'] == 1
+    assert next(run for run in pending if run['id'] == second['id'])['answered'] == 0
+    assert learning.unfinished_anatomy_runs(456) == []
+    learning.finish_anatomy_run(123, first['id'])
+    assert [run['id'] for run in learning.unfinished_anatomy_runs(123)] == [second['id']]
+
     empty = learning.create_anatomy_run(123, 'miniapp', 'part', False, [4])
     with pytest.raises(HTTPException) as error:
         learning.finish_anatomy_run(123, empty['id'])
