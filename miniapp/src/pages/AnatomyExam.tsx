@@ -63,6 +63,14 @@ function examGrade(correct: number): number {
   return 2;
 }
 
+function examFeedback(correct: number): { emoji: string; title: string; text: string } {
+  const grade = examGrade(correct);
+  if (grade === 5) return { emoji: "🏅", title: "Отлично", text: "Экзамен пройден на пять." };
+  if (grade === 4) return { emoji: "💪", title: "Хорошо", text: "Разбери ошибки и попробуй выйти на пять." };
+  if (grade === 3) return { emoji: "📚", title: "Удовлетворительно", text: "Повтори слабые темы и закрепи ошибки." };
+  return { emoji: "🧠", title: "Нужна подготовка", text: "Разбери ошибки и повтори экзамен." };
+}
+
 export function AnatomyExamPage() {
   const navigate = useNavigate();
   const hasSession = hasContentSession();
@@ -361,7 +369,9 @@ export function AnatomyExamPage() {
 
   if (phase === "result") {
     const percent = answeredCount ? Math.round((correctCount / answeredCount) * 100) : 0;
-    const feedback = resultFeedback(percent);
+    const feedback = runKind === "exam" && answeredCount === 100
+      ? examFeedback(correctCount)
+      : resultFeedback(percent);
     return (
       <div className="screen">
         {runError && <p role="alert">{runError}</p>}
