@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, Info, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Icon } from "../components/Icon";
+import { ResultGauge } from "../components/ResultGauge";
 import { Skeleton } from "../components/Skeleton";
 import { StateMessage } from "../components/StateMessage";
 import {
@@ -228,7 +229,8 @@ export function HistologyTestPage() {
             </nav>
           </>
         ) : (
-          <section className={styles.studyAnswer}>
+          <section className={`${styles.studyAnswer} ${styles.testResult}`}>
+            {scored > 0 && <ResultGauge percent={100 * correct / scored} />}
             <h1>Результат теста</h1>
             <p>Верных ответов — <strong>{correct} из {scored}</strong>.</p>
             {grade && <p>Оценка — {grade.grade}.</p>}

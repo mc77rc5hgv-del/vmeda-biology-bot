@@ -59,14 +59,6 @@
   padding: var(--space-6) var(--space-4);
 }
 
-.resultScore {
-  font-size: 36px;
-  font-weight: var(--weight-bold);
-  color: transparent;
-  background: linear-gradient(135deg, var(--academic-blue), var(--brand-violet));
-  -webkit-background-clip: text;
-  background-clip: text;
-}
 
 .cta {
   min-height: var(--tap-min);

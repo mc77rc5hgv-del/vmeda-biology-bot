@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, Check, ChevronRight, ClipboardList, GraduationCap,
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Icon } from "../components/Icon";
+import { ResultGauge } from "../components/ResultGauge";
 import { Skeleton } from "../components/Skeleton";
 import { StateMessage } from "../components/StateMessage";
 import { ZoomableMicrograph, type MicrographHandle } from "../components/ZoomableMicrograph";
@@ -274,7 +275,7 @@ function HistologyGuessTrainer({ diagnosticId }: { diagnosticId?: string }) {
       if (known) setSessionKnown((value) => value + 1);
       setIndex((value) => value + 1);
       setAnswer(null);
-      hapticSelection();
+      if (index + 1 < session.items.length) hapticSelection();
     } catch {
       setActionError('Не удалось подтвердить сохранение ответа. Повтори ту же оценку: попытка не будет задвоена.');
     } finally {
@@ -313,7 +314,7 @@ function HistologyGuessTrainer({ diagnosticId }: { diagnosticId?: string }) {
           />
         ) : finished ? (
           <div className={styles.resultCard}>
-            <span className={styles.resultIcon}><Icon icon={GraduationCap} size={28} /></span>
+            <ResultGauge percent={100 * sessionKnown / session.items.length} />
             <p className={styles.eyebrow}>{diagnosticTitle ?? "Практический зачёт завершён"}</p>
             <h1>{sessionKnown} из {session.items.length}</h1>
             <p>{diagnosticId ? "Препаратов определено верно" : "Результат сохранён. Нераспознанные препараты уже добавлены в работу над ошибками."}</p>

@@ -259,16 +259,6 @@
 .errorText { color: var(--danger); }
 
 .resultCard { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); padding: var(--space-6) var(--space-4); }
-.scoreRing {
-  display: grid;
-  width: 118px;
-  height: 118px;
-  place-items: center;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--surface) 58%, transparent 59%), conic-gradient(var(--brand-violet) var(--score), var(--surface-secondary) 0);
-  box-shadow: 0 14px 32px rgb(57 107 238 / 16%);
-}
-.scoreRing span { color: var(--subject-ink, var(--brand-violet)); font-size: var(--text-2xl); font-weight: var(--weight-bold); }
 .resultHeading { display: flex; align-items: flex-start; gap: var(--space-3); text-align: left; }
 .resultHeading > span { font-size: var(--text-2xl); }
 .resultHeading h1 { margin: 0; font-size: var(--text-xl); }

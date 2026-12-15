@@ -1,0 +1,50 @@
+.gauge {
+  --gauge-color: var(--subject-color, var(--academic-blue));
+  --gauge-light: var(--subject-dark-ink, #73a7ff);
+  position: relative;
+  flex: none;
+  width: 144px;
+  max-width: 100%;
+  margin-inline: auto;
+  color: var(--subject-ink, var(--academic-blue));
+}
+
+:global([data-subject="anatomy"]) .gauge {
+  --gauge-color: #ec1546;
+  --gauge-light: #ff7051;
+}
+
+:global([data-subject="histology"]) .gauge {
+  --gauge-color: #8137ed;
+  --gauge-light: #c07aff;
+}
+
+.gauge svg { width: 100%; height: auto; }
+.fill { filter: drop-shadow(0 2px 3px color-mix(in srgb, var(--gauge-color) 22%, transparent)); }
+.label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding-top: 8px;
+  line-height: 1;
+}
+.label strong { font-size: 36px; font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
+.label span { margin-left: 2px; font-size: 22px; }
+.label small { color: var(--ink-secondary); font-size: var(--text-sm); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .gauge[data-play="true"] .fill { animation: sweep 850ms cubic-bezier(.32, 0, .18, 1) both; }
+  .gauge[data-play="true"] .label { animation: reveal 450ms ease-out both; }
+}
+
+@keyframes sweep {
+  from { stroke-dashoffset: 100; }
+}
+
+@keyframes reveal {
+  from { opacity: .45; transform: scale(.88); }
+  to { opacity: 1; transform: scale(1); }
+}

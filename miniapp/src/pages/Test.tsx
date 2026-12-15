@@ -5,6 +5,7 @@ import { fetchTestQuestions, isRealBackedSubject } from "../lib/api";
 import { hapticImpact, useTelegramBackButton } from "../lib/telegram";
 import { Card } from "../components/Card";
 import { ProgressBar } from "../components/ProgressBar";
+import { ResultGauge } from "../components/ResultGauge";
 import { Skeleton } from "../components/Skeleton";
 import { StateMessage } from "../components/StateMessage";
 import styles from "./Test.module.css";
@@ -60,7 +61,7 @@ function GenericTestPage({ subjectId }: { subjectId: string }) {
     return (
       <div className="screen">
         <Card className={styles.result}>
-          <span className={styles.resultScore}>{percent}%</span>
+          <ResultGauge percent={percent} />
           <span>
             Правильно {correctCount} из {questions.length}
           </span>
@@ -88,6 +89,7 @@ function GenericTestPage({ subjectId }: { subjectId: string }) {
 
   function handleNext() {
     if (index + 1 >= questions.length) {
+      window.scrollTo({ top: 0, behavior: "instant" });
       setFinished(true);
       return;
     }

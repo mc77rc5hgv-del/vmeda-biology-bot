@@ -30,6 +30,7 @@ import { hapticImpact, hapticSelection, useTelegramBackButton } from "../lib/tel
 import { Card, PressableCard } from "../components/Card";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
+import { ResultGauge } from "../components/ResultGauge";
 import { Skeleton } from "../components/Skeleton";
 import { StateMessage } from "../components/StateMessage";
 import styles from "./AnatomyExam.module.css";
@@ -78,6 +79,7 @@ export function AnatomyExamPage() {
   const [runId, setRunId] = useState<string | null>(null);
   const [runKind, setRunKind] = useState<AnatomyRun["kind"]>("part");
   const [isFinished, setIsFinished] = useState(false);
+  const [reviewingResult, setReviewingResult] = useState(false);
   const [ratingKind, setRatingKind] = useState<"part" | "flash" | null>(null);
   const preferencesQuery = useQuery({queryKey: ['anatomy-preferences'], queryFn: fetchAnatomyPreferences, enabled: hasSession});
   const preferencesMutation = useMutation({mutationFn: setAnatomyPreferences, onSuccess: (data) => queryClient.setQueryData(['anatomy-preferences'], data)});
@@ -144,6 +146,7 @@ export function AnatomyExamPage() {
     setRunId(run.id);
     setRunKind(run.kind);
     setIsFinished(Boolean(run.finished_at));
+    setReviewingResult(false);
     setQuestions(run.questions);
     setMode(run.kind === "mistakes" ? "mistakes" : "standard");
     setIndex(resumeIndex);
@@ -219,9 +222,9 @@ export function AnatomyExamPage() {
     setRunError(null);
     try {
       applyRun(await finishAnatomyRun(runId));
+      window.scrollTo({ top: 0, behavior: "instant" });
       void queryClient.invalidateQueries({queryKey: ['anatomy-unfinished']});
       for (const key of ['anatomy-ratings', 'learning', 'dashboard']) void queryClient.invalidateQueries({queryKey: [key]});
-      hapticSelection();
     } catch (error) {
       setRunError(error instanceof Error ? error.message : "Не удалось завершить попытку. Ответы сохранены.");
     } finally {
@@ -284,6 +287,7 @@ export function AnatomyExamPage() {
   function nextQuestion() {
     if (!answer) return;
     if (isFinished && index + 1 >= answeredCount) {
+      window.scrollTo({ top: 0, behavior: "instant" });
       setPhase("result");
       return;
     }
@@ -292,6 +296,7 @@ export function AnatomyExamPage() {
 
   function reviewCompletedRun() {
     if (!answeredCount) return;
+    setReviewingResult(true);
     setPhase("quiz");
     openQuestion(Math.min(answeredCount, questions.length) - 1);
   }
@@ -376,9 +381,7 @@ export function AnatomyExamPage() {
       <div className="screen">
         {runError && <p role="alert">{runError}</p>}
         <Card className={styles.resultCard}>
-          <div className={styles.scoreRing} style={{ "--score": `${percent * 3.6}deg` } as React.CSSProperties}>
-            <span>{percent}%</span>
-          </div>
+          <ResultGauge percent={percent} animate={!reviewingResult} />
           <div className={styles.resultHeading}>
             <span aria-hidden="true">{feedback.emoji}</span>
             <div>
