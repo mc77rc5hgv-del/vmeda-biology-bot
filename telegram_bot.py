@@ -2848,6 +2848,27 @@ async def cmd_start(message: Message):
         else:
             deep_link_key = payload[1]
 
+    if deep_link_key == "winter":
+        # The course page includes the user's subscription and personal prices.
+        if message.chat.type != "private":
+            return
+        if await is_subscribed(user_id):
+            await message.answer(
+                get_subscription_course_tiers_text(user_id, "winter"),
+                parse_mode="HTML",
+                reply_markup=get_subscription_course_tiers_keyboard("winter", user_id),
+                disable_web_page_preview=True,
+            )
+            return
+        builder = InlineKeyboardBuilder()
+        builder.button(text="📢 Открыть канал", url=f"https://t.me/{CHANNEL_ID.lstrip('@')}")
+        builder.button(text="✅ Я подписался · Открыть тарифы", callback_data="subscription_course:winter", style="success")
+        await message.answer(
+            "❄️ <b>Тарифы к зимней сессии</b>\n\nПодпишись на канал и нажми «Открыть тарифы».",
+            parse_mode="HTML", reply_markup=builder.adjust(1).as_markup(),
+        )
+        return
+
     if not await is_subscribed(user_id):
         builder = InlineKeyboardBuilder()
         builder.row(InlineKeyboardButton(text="3 пробных вопроса по анатомии", callback_data="study_sample:anatomy_tests:0"))
@@ -4021,7 +4042,7 @@ def get_subscription_menu_keyboard(user_id: int | None = None):
 FIRST_YEAR_TIER_IDS = (20, 21)
 SECOND_YEAR_AUTUMN_TIER_IDS = (20, 22, 24, 26)  # Пересдача 7 дней / Все пересдачи / Зимняя сессия / До конца 2 курса
 SECOND_YEAR_WINTER_TIER_IDS = (access.ANATOMY_TEST_TIER_ID, access.ANATOMY_HISTOLOGY_TIER_ID, access.WINTER_TIER_ID, 26)
-_COURSE_TITLES = {"year1": "1 курс", "year2": "2 курс"}
+_COURSE_TITLES = {"year1": "1 курс", "year2": "2 курс", "winter": "Зимняя сессия · 2 курс"}
 
 def _second_year_tier_ids() -> tuple[int, ...]:
     """До 1 ноября 2026 — сезон пересдач (август-октябрь), после — обычная витрина 2 курса
@@ -4031,9 +4052,10 @@ def _second_year_tier_ids() -> tuple[int, ...]:
 def _course_tier_ids(course: str) -> tuple[int, ...]:
     if course == "year1":
         return FIRST_YEAR_TIER_IDS
-    if course == "year2":
+    if course in ("year2", "winter"):
+        tier_ids = SECOND_YEAR_WINTER_TIER_IDS if course == "winter" else _second_year_tier_ids()
         on_sale = dict(sorted_active_tiers())
-        return tuple(tier_id for tier_id in _second_year_tier_ids() if tier_id in on_sale)
+        return tuple(tier_id for tier_id in tier_ids if tier_id in on_sale)
     return ()
 
 def get_subscription_course_picker_text(user_id: int) -> str:
@@ -4267,6 +4289,13 @@ async def cb_subscription_course(callback: CallbackQuery):
     if course not in _COURSE_TITLES:
         await callback.answer("Курс не найден", show_alert=True)
         return
+    if course == "winter":
+        if not callback.message or callback.message.chat.type != "private":
+            await callback.answer("Открой тарифы в личном чате с ботом.", show_alert=True)
+            return
+        if not await is_subscribed(callback.from_user.id):
+            await callback.answer("Подписка на канал пока не найдена. Подпишись и попробуй ещё раз.", show_alert=True)
+            return
     await callback.answer()
     await safe_edit_text(
         callback.message,
