@@ -29,6 +29,7 @@ class Draft:
     allow_payment_admin: bool = False
     activates_subscription_sale: bool = False
     subscription_sale_rate: float | None = None
+    exclude_subscribers: bool = False
 
 
 drafts: dict[int, Draft] = {}
@@ -37,6 +38,7 @@ jobs: set = set()
 busy = False
 ALBUM_DELAY = 1.5
 BUTTON_LIMIT = 12
+SKIPPED_SUBSCRIBER = object()
 
 
 def without_command(text):
@@ -103,12 +105,17 @@ def build_draft(messages, override=None):
     return Draft(secrets.token_hex(8), text, media)
 
 
-async def _send_stage(method, args, kwargs):
-    try:
-        return await method(*args, **kwargs)
-    except TelegramRetryAfter as exc:
-        await asyncio.sleep(exc.retry_after + 0.1)
-        return await method(*args, **kwargs)
+async def _send_stage(method, args, kwargs, *, skip_subscriber=None):
+    for attempt in range(2):
+        # Recheck after rate-limit waits as well as on a resumed or multi-message delivery.
+        if skip_subscriber and skip_subscriber(args[0]):
+            return SKIPPED_SUBSCRIBER
+        try:
+            return await method(*args, **kwargs)
+        except TelegramRetryAfter as exc:
+            if attempt:
+                raise
+            await asyncio.sleep(exc.retry_after + 0.1)
 
 
 def delivery_stages(bot, chat_id, draft):
@@ -146,6 +153,7 @@ def pack_draft(draft):
         'allow_payment_admin': draft.allow_payment_admin,
         'activates_subscription_sale': draft.activates_subscription_sale,
         'subscription_sale_rate': draft.subscription_sale_rate,
+        'exclude_subscribers': draft.exclude_subscribers,
     }, ensure_ascii=False)
 
 
@@ -155,7 +163,8 @@ def unpack_draft(token, data):
     media = [media_types[item['type']].model_validate(item) for item in data['media']]
     markup = InlineKeyboardMarkup.model_validate(data['reply_markup']) if data['reply_markup'] else None
     return Draft(token, data['text'], media, markup, data['allow_payment_admin'],
-                 data.get('activates_subscription_sale', False), data.get('subscription_sale_rate'))
+                 data.get('activates_subscription_sale', False), data.get('subscription_sale_rate'),
+                 exclude_subscribers=data.get('exclude_subscribers', False))
 
 
 async def preview(tb, message, messages, override=None):
@@ -172,6 +181,39 @@ async def preview(tb, message, messages, override=None):
 
 def can_confirm(tb, admin_id, draft=None):
     return tb.is_admin(admin_id) or bool(draft and draft.allow_payment_admin and tb.is_payment_admin(admin_id))
+
+
+def recipients_for(tb, draft):
+    users = tb.stats['total_users']
+    if not draft.exclude_subscribers:
+        return tuple(users)
+    return tuple(uid for uid in users if not tb.has_active_subscription(uid))
+
+
+def preview_controls(tb, admin_id, draft):
+    count = len(recipients_for(tb, draft))
+    builder = InlineKeyboardBuilder()
+    for action, label, selected in (
+        ('all', 'Всем пользователям', not draft.exclude_subscribers),
+        ('unsubscribed', 'Без действующей подписки', draft.exclude_subscribers),
+    ):
+        mark = '✅' if selected else '⬜'
+        builder.button(text=f'{mark} {label}', callback_data=f'admin_broadcast_edit:{action}:{draft.token}')
+    builder.button(text=f'📤 Отправить · {count}', style='success', callback_data='admin_broadcast_go:' + draft.token)
+    builder.button(text='Редактировать текст', callback_data=f'admin_broadcast_edit:text:{draft.token}')
+    if tb.is_admin(admin_id):
+        builder.button(text='Настроить кнопки' if draft.reply_markup else 'Добавить кнопки',
+                       callback_data=f'admin_broadcast_edit:buttons:{draft.token}')
+    builder.button(text='Добавить фото или видео', callback_data=f'admin_broadcast_edit:media:{draft.token}')
+    if draft.media:
+        builder.button(text='Удалить вложения', callback_data=f'admin_broadcast_edit:clear:{draft.token}')
+    builder.button(text='❌ Отмена', callback_data='admin_broadcast_cancel:' + draft.token)
+    builder.adjust(1)
+    button_count = sum(map(len, draft.reply_markup.inline_keyboard)) if draft.reply_markup else 0
+    text = (f'Предпросмотр анонса · получателей: {count}\n'
+            f'Кнопок: {button_count} · Вложений: {len(draft.media)} из 10\n\n'
+            'Кому отправить?')
+    return text, builder.as_markup()
 
 
 async def preview_text_preset(tb, callback, text, keyboard, *, activates_subscription_sale=False,
@@ -220,23 +262,8 @@ async def preview_preset(tb, message, draft, admin_id):
         draft.media = cached
         if tb.ADMIN_PENDING.get(admin_id) is not pending:
             return False
-        builder = InlineKeyboardBuilder()
-        builder.button(text='✅ Отправить всем', callback_data='admin_broadcast_go:' + draft.token)
-        builder.button(text='Редактировать текст', callback_data=f'admin_broadcast_edit:text:{draft.token}')
-        if tb.is_admin(admin_id):
-            builder.button(text='Настроить кнопки' if draft.reply_markup else 'Добавить кнопки',
-                           callback_data=f'admin_broadcast_edit:buttons:{draft.token}')
-        builder.button(text='Добавить фото или видео', callback_data=f'admin_broadcast_edit:media:{draft.token}')
-        if draft.media:
-            builder.button(text='Удалить вложения', callback_data=f'admin_broadcast_edit:clear:{draft.token}')
-        builder.button(text='❌ Отмена', callback_data='admin_broadcast_cancel:' + draft.token)
-        builder.adjust(1)
-        button_count = sum(map(len, draft.reply_markup.inline_keyboard)) if draft.reply_markup else 0
-        await message.answer(
-            f'Предпросмотр анонса · получателей: {len(tb.stats["total_users"])}\n'
-            f'Кнопок: {button_count} · Вложений: {len(draft.media)} из 10',
-            reply_markup=builder.as_markup(),
-        )
+        text, controls = preview_controls(tb, admin_id, draft)
+        await message.answer(text, reply_markup=controls)
     except Exception:
         tb.logger.exception('Preset broadcast preview failed')
         if tb.ADMIN_PENDING.get(admin_id) is pending:
@@ -268,6 +295,21 @@ async def edit(tb, callback):
         return
     if tb.ADMIN_PENDING.get(admin_id, {}).get('action') == 'broadcast_preview':
         await callback.answer('Дождись предпросмотра.', show_alert=True)
+        return
+    if action in ('all', 'unsubscribed'):
+        if tb.ADMIN_PENDING.get(admin_id, {}).get('action') == 'broadcast_edit':
+            await callback.answer('Сначала заверши редактирование.', show_alert=True)
+            return
+        # Invalidate the previous send button before yielding to Telegram.
+        updated = replace(draft, token=secrets.token_hex(8), exclude_subscribers=action == 'unsubscribed')
+        text, controls = preview_controls(tb, admin_id, updated)
+        drafts[admin_id] = updated
+        try:
+            await tb.safe_edit_text(callback.message, text, reply_markup=controls)
+        except TelegramAPIError:
+            await callback.answer('Не удалось обновить выбор. Открой анонс заново.', show_alert=True)
+            return
+        await callback.answer()
         return
     if action in ('back', 'clear'):
         if action == 'clear' and not draft.text.strip():
@@ -448,6 +490,7 @@ def report(journal, token):
     waiting = counts.get('pending', 0) + counts.get('in_flight', 0)
     lines = [f'Доставлено: {delivered} из {sum(counts.values())}']
     for state, label in (
+        ('subscribed', 'Пропущено из-за действующей подписки'),
         ('vmeda_blocked', 'Аккаунт заблокирован администратором VMEDA'),
         ('blocked', 'Бот заблокирован пользователем'),
         ('deactivated', 'Аккаунт деактивирован'),
@@ -477,6 +520,7 @@ async def send_all(tb, status, draft, journal, *, resume=False):
     token = draft.token
     heading = '✅ Проход по получателям завершён'
     try:
+        skip_subscriber = tb.has_active_subscription if draft.exclude_subscribers else None
         for recipient in journal.recipients(token, resume=resume):
             user_id, next_stage = recipient
             if is_blocked(tb.stats, user_id):
@@ -487,7 +531,10 @@ async def send_all(tb, status, draft, journal, *, resume=False):
                 journal.checkpoint(token, user_id, stage, 'in_flight')
                 method, args, kwargs = stages[stage]
                 try:
-                    await _send_stage(method, args, kwargs)
+                    result = await _send_stage(method, args, kwargs, skip_subscriber=skip_subscriber)
+                    if result is SKIPPED_SUBSCRIBER:
+                        journal.checkpoint(token, user_id, stage, 'subscribed')
+                        break
                 except TelegramAPIError as exc:
                     journal.checkpoint(token, user_id, stage, delivery_failure(exc))
                     if isinstance(exc, TelegramRetryAfter):
@@ -585,12 +632,16 @@ async def confirm(tb, callback):
     if busy:
         await callback.answer('Дождись завершения текущей рассылки.', show_alert=True)
         return
+    recipients = recipients_for(tb, draft)
+    if not recipients:
+        await callback.answer('Нет получателей. Выбери другую аудиторию.', show_alert=True)
+        return
     busy = True
     drafts.pop(admin_id, None)
     try:
-        status = await callback.message.answer('⏳ Рассылка запущена…')
+        status = await callback.message.answer(f'⏳ Рассылка запущена · получателей: {len(recipients)}')
         journal = Journal(tb.STATS_DIR)
-        journal.create(token, admin_id, pack_draft(draft), tuple(tb.stats['total_users']))
+        journal.create(token, admin_id, pack_draft(draft), recipients)
         if draft.activates_subscription_sale:
             previous = tb.stats.get('subscription_sale_until')
             previous_rate = tb.stats.get('subscription_sale_rate')
