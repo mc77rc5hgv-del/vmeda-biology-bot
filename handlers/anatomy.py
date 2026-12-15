@@ -2183,7 +2183,7 @@ async def render_anatomy_exam_test_summary(message, user_id: int, aborted: bool 
         f"✅ Верно: <b>{session['correct']}</b>\n"
         f"❌ Неверно: <b>{session['wrong']}</b>"
     )
-    if answered:
+    if answered and not session.get('is_exam'):
         feedback_icon, feedback_text = get_anatomy_exam_result_feedback(percent)
         text += f"\n\n{feedback_icon} {feedback_text}"
     is_rating = session.get("is_rating", False)
@@ -2198,7 +2198,8 @@ async def render_anatomy_exam_test_summary(message, user_id: int, aborted: bool 
     elif is_exam:
         if not aborted and answered == 100:
             grade = get_anatomy_exam_grade(session['correct'])
-            text += f"\n\n📝 Оценка за экзамен: <b>{grade}</b> ({session['correct']} из 100)."
+            grade_label = {5: 'отлично', 4: 'хорошо', 3: 'удовлетворительно', 2: 'нужна подготовка'}[grade]
+            text += f"\n\n📝 Оценка за экзамен: <b>{grade}</b> — {grade_label} ({session['correct']} из 100)."
         else:
             text += "\n\n⚠️ Экзамен не завершён: оценка не выставлена."
     elif is_flash:
