@@ -102,6 +102,23 @@ def active_anatomy_run(user_id: int, source: str = 'miniapp', bank_version: str 
     return get_anatomy_run(user_id, row['id']) if row else None
 
 
+def unfinished_anatomy_runs(user_id: int, source: str = 'miniapp', bank_version: str = 'legacy_1040'):
+    """List every saved attempt so starting another part never hides the earlier one."""
+    with closing(_connection()) as conn:
+        rows = conn.execute('''
+            SELECT r.id, r.kind, r.queue, r.created_at, COUNT(a.position) AS answered
+            FROM anatomy_runs r LEFT JOIN anatomy_answers a ON a.run_id=r.id
+            WHERE r.user_id=? AND r.source=? AND r.bank_version=? AND r.finished_at IS NULL
+            GROUP BY r.id ORDER BY r.created_at DESC, r.rowid DESC
+        ''', (user_id, source, bank_version)).fetchall()
+    return [
+        {'id': row['id'], 'kind': row['kind'], 'answered': row['answered'],
+         'total': len(queue := json.loads(row['queue'])), 'first_question_num': queue[0],
+         'created_at': row['created_at']}
+        for row in rows
+    ]
+
+
 def answer_anatomy_run(user_id: int, run_id: str, position: int, question_num: int, chosen: str, correct: bool):
     with closing(_connection()) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')

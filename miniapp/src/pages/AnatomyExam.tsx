@@ -15,7 +15,8 @@ import {
 import { useNavigate } from "react-router-dom";
 import {
   answerAnatomyRun,
-  activeAnatomyRun,
+  fetchUnfinishedAnatomyRuns,
+  fetchAnatomyRun,
   finishAnatomyRun,
   startAnatomyRun,
   fetchAnatomyPreferences,
@@ -69,7 +70,7 @@ export function AnatomyExamPage() {
   const ratingsQuery = useQuery({queryKey: ['anatomy-ratings', ratingKind], queryFn: () => fetchAnatomyRatings(ratingKind!), enabled: hasSession && ratingKind !== null});
   const requestBusy = useRef(false);
   const [retryOption, setRetryOption] = useState<number | null>(null);
-  const activeQuery = useQuery({queryKey: ['anatomy-active'], queryFn: activeAnatomyRun, enabled: hasSession});
+  const unfinishedQuery = useQuery({queryKey: ['anatomy-unfinished'], queryFn: fetchUnfinishedAnatomyRuns, enabled: hasSession});
   const [phase, setPhase] = useState<Phase>("menu");
   const [mode, setMode] = useState<RunMode>("standard");
   const [source, setSource] = useState<RunSource | null>(null);
@@ -95,7 +96,7 @@ export function AnatomyExamPage() {
     if (requestBusy.current) return;
     setPhase("menu");
     setRunError(null);
-    void queryClient.invalidateQueries({queryKey: ['anatomy-active']});
+    void queryClient.invalidateQueries({queryKey: ['anatomy-unfinished']});
   }, [queryClient]);
   const handleBack = useCallback(() => {
     if (phase === "menu") navigate("/subjects/anatomy");
@@ -143,14 +144,6 @@ export function AnatomyExamPage() {
 
   const startRun = useCallback(async (nextSource: RunSource) => {
     if (requestBusy.current) return;
-    if (!activeQuery.isSuccess) {
-      setRunError("Не удалось проверить сохранённые попытки. Обнови страницу и попробуй снова.");
-      return;
-    }
-    if (activeQuery.data && !activeQuery.data.finished_at) {
-      setRunError("Сначала продолжи или заверши сохранённую попытку. Твои ответы не потеряются.");
-      return;
-    }
     requestBusy.current = true;
     setLoadingRun(true);
     setRunError(null);
@@ -158,7 +151,7 @@ export function AnatomyExamPage() {
       const run = await startAnatomyRun(nextSource.kind, nextSource.kind === "part" ? nextSource.partId : undefined, rating);
       setSource(nextSource);
       applyRun(run);
-      queryClient.setQueryData(['anatomy-active'], run);
+      void queryClient.invalidateQueries({queryKey: ['anatomy-unfinished']});
       hapticSelection();
     } catch (error) {
       setRunError(error instanceof Error ? error.message : "Не удалось загрузить вопросы. Повтори попытку.");
@@ -166,21 +159,35 @@ export function AnatomyExamPage() {
       requestBusy.current = false;
       setLoadingRun(false);
     }
-  }, [activeQuery.data, activeQuery.isSuccess, applyRun, queryClient, rating]);
+  }, [applyRun, queryClient, rating]);
+
+  async function resumeRun(savedId: string) {
+    if (requestBusy.current) return;
+    requestBusy.current = true;
+    setLoadingRun(true);
+    setRunError(null);
+    try {
+      setSource(null);
+      applyRun(await fetchAnatomyRun(savedId));
+      hapticSelection();
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : "Не удалось продолжить попытку.");
+      void unfinishedQuery.refetch();
+    } finally {
+      requestBusy.current = false;
+      setLoadingRun(false);
+    }
+  }
 
   async function startMistakeWork(fromRunId?: string) {
     if (requestBusy.current) return;
-    if (!fromRunId && (!activeQuery.isSuccess || activeQuery.data)) {
-      setRunError("Сначала продолжи или заверши сохранённую попытку.");
-      return;
-    }
     requestBusy.current = true;
     setLoadingRun(true);
     try {
       const run = await startAnatomyRun("mistakes", undefined, false, fromRunId);
       setSource(null);
       applyRun(run);
-      queryClient.setQueryData(['anatomy-active'], run);
+      void queryClient.invalidateQueries({queryKey: ['anatomy-unfinished']});
       hapticSelection();
     } catch (error) {
       setRunError(error instanceof Error ? error.message : "Не удалось загрузить ошибки.");
@@ -197,7 +204,7 @@ export function AnatomyExamPage() {
     setRunError(null);
     try {
       applyRun(await finishAnatomyRun(runId));
-      queryClient.setQueryData(['anatomy-active'], null);
+      void queryClient.invalidateQueries({queryKey: ['anatomy-unfinished']});
       for (const key of ['anatomy-ratings', 'learning', 'dashboard']) void queryClient.invalidateQueries({queryKey: [key]});
       hapticSelection();
     } catch (error) {
@@ -224,7 +231,7 @@ export function AnatomyExamPage() {
       setAnswerHistory((history) => ({...history, [index]: {selectedIndex: optionIndex, result}}));
       setAnsweredCount((value) => Math.max(value, index + 1));
       if (index + 1 === questions.length) setIsFinished(true);
-      for (const key of ['anatomy-active', 'anatomy-ratings', 'learning', 'dashboard']) void queryClient.invalidateQueries({queryKey: [key]});
+      for (const key of ['anatomy-unfinished', 'anatomy-ratings', 'learning', 'dashboard']) void queryClient.invalidateQueries({queryKey: [key]});
       if (result.correct) {
         setCorrectCount((value) => value + 1);
         hapticImpact("light");
@@ -289,7 +296,7 @@ export function AnatomyExamPage() {
   }
 
   if (phase === "menu") {
-    if (partsQuery.isLoading || activeQuery.isLoading) {
+    if (partsQuery.isLoading) {
       return (
         <div className="screen">
           <Skeleton height={180} radius="22px" />
@@ -307,8 +314,14 @@ export function AnatomyExamPage() {
     return (
       <div className="screen">
         <AnatomyExamMenu parts={partsQuery.data} loading={loadingRun} error={runError} onStart={startRun}>
-          {activeQuery.isError && <StateMessage title="Не удалось проверить сохранённую попытку" onRetry={() => activeQuery.refetch()} />}
-          {activeQuery.data && <button type="button" className={styles.primaryButton} onClick={() => {setSource(null); applyRun(activeQuery.data!);}}>Продолжить с вопроса {activeQuery.data.answered + 1} · решено {activeQuery.data.answered} из {activeQuery.data.questions.length}</button>}
+          {unfinishedQuery.isError && <StateMessage title="Не удалось загрузить сохранённые попытки" onRetry={() => unfinishedQuery.refetch()} />}
+          {unfinishedQuery.data && unfinishedQuery.data.length > 0 && <Card className={styles.savedRunsCard}>
+            <h2>Сохранённые попытки</h2>
+            {unfinishedQuery.data.map((saved) => <button key={saved.id} type="button" className={styles.savedRunButton} disabled={loadingRun} onClick={() => resumeRun(saved.id)}>
+              <span><strong>{saved.title}</strong><small>Решено {saved.answered} из {saved.total} · продолжить с вопроса {saved.answered + 1}</small></span>
+              <Icon icon={ChevronRight} size={18} />
+            </button>)}
+          </Card>}
           <Card className={styles.settingsCard}>
             <label className={styles.switchRow}>
               <input type="checkbox" role="switch" aria-label="Участвовать в рейтинге" checked={rating} disabled={!preferencesQuery.data || preferencesMutation.isPending} onChange={(event) => preferencesMutation.mutate(event.target.checked)} />
