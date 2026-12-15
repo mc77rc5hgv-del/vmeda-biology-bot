@@ -16,6 +16,7 @@ import { useNavigate } from "react-router-dom";
 import {
   answerAnatomyRun,
   activeAnatomyRun,
+  finishAnatomyRun,
   startAnatomyRun,
   fetchAnatomyPreferences,
   setAnatomyPreferences,
@@ -59,6 +60,8 @@ export function AnatomyExamPage() {
   const hasSession = hasContentSession();
   const queryClient = useQueryClient();
   const [runId, setRunId] = useState<string | null>(null);
+  const [runKind, setRunKind] = useState<AnatomyRun["kind"]>("part");
+  const [isFinished, setIsFinished] = useState(false);
   const [ratingKind, setRatingKind] = useState<"part" | "flash" | null>(null);
   const preferencesQuery = useQuery({queryKey: ['anatomy-preferences'], queryFn: fetchAnatomyPreferences, enabled: hasSession});
   const preferencesMutation = useMutation({mutationFn: setAnatomyPreferences, onSuccess: (data) => queryClient.setQueryData(['anatomy-preferences'], data)});
@@ -123,6 +126,8 @@ export function AnatomyExamPage() {
     const resumedAnswer = history[resumeIndex];
     setRetryOption(null);
     setRunId(run.id);
+    setRunKind(run.kind);
+    setIsFinished(Boolean(run.finished_at));
     setQuestions(run.questions);
     setMode(run.kind === "mistakes" ? "mistakes" : "standard");
     setIndex(resumeIndex);
@@ -138,6 +143,14 @@ export function AnatomyExamPage() {
 
   const startRun = useCallback(async (nextSource: RunSource) => {
     if (requestBusy.current) return;
+    if (!activeQuery.isSuccess) {
+      setRunError("Не удалось проверить сохранённые попытки. Обнови страницу и попробуй снова.");
+      return;
+    }
+    if (activeQuery.data && !activeQuery.data.finished_at) {
+      setRunError("Сначала продолжи или заверши сохранённую попытку. Твои ответы не потеряются.");
+      return;
+    }
     requestBusy.current = true;
     setLoadingRun(true);
     setRunError(null);
@@ -145,6 +158,7 @@ export function AnatomyExamPage() {
       const run = await startAnatomyRun(nextSource.kind, nextSource.kind === "part" ? nextSource.partId : undefined, rating);
       setSource(nextSource);
       applyRun(run);
+      queryClient.setQueryData(['anatomy-active'], run);
       hapticSelection();
     } catch (error) {
       setRunError(error instanceof Error ? error.message : "Не удалось загрузить вопросы. Повтори попытку.");
@@ -152,17 +166,42 @@ export function AnatomyExamPage() {
       requestBusy.current = false;
       setLoadingRun(false);
     }
-  }, [applyRun, rating]);
+  }, [activeQuery.data, activeQuery.isSuccess, applyRun, queryClient, rating]);
 
-  async function startMistakeWork() {
+  async function startMistakeWork(fromRunId?: string) {
     if (requestBusy.current) return;
+    if (!fromRunId && (!activeQuery.isSuccess || activeQuery.data)) {
+      setRunError("Сначала продолжи или заверши сохранённую попытку.");
+      return;
+    }
     requestBusy.current = true;
     setLoadingRun(true);
     try {
-      applyRun(await startAnatomyRun("mistakes"));
+      const run = await startAnatomyRun("mistakes", undefined, false, fromRunId);
+      setSource(null);
+      applyRun(run);
+      queryClient.setQueryData(['anatomy-active'], run);
       hapticSelection();
     } catch (error) {
       setRunError(error instanceof Error ? error.message : "Не удалось загрузить ошибки.");
+    } finally {
+      requestBusy.current = false;
+      setLoadingRun(false);
+    }
+  }
+
+  async function finishRun() {
+    if (!runId || !answeredCount || requestBusy.current || isFinished) return;
+    requestBusy.current = true;
+    setLoadingRun(true);
+    setRunError(null);
+    try {
+      applyRun(await finishAnatomyRun(runId));
+      queryClient.setQueryData(['anatomy-active'], null);
+      for (const key of ['anatomy-ratings', 'learning', 'dashboard']) void queryClient.invalidateQueries({queryKey: [key]});
+      hapticSelection();
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : "Не удалось завершить попытку. Ответы сохранены.");
     } finally {
       requestBusy.current = false;
       setLoadingRun(false);
@@ -184,6 +223,7 @@ export function AnatomyExamPage() {
       setAnswer(result);
       setAnswerHistory((history) => ({...history, [index]: {selectedIndex: optionIndex, result}}));
       setAnsweredCount((value) => Math.max(value, index + 1));
+      if (index + 1 === questions.length) setIsFinished(true);
       for (const key of ['anatomy-active', 'anatomy-ratings', 'learning', 'dashboard']) void queryClient.invalidateQueries({queryKey: [key]});
       if (result.correct) {
         setCorrectCount((value) => value + 1);
@@ -221,7 +261,7 @@ export function AnatomyExamPage() {
 
   function nextQuestion() {
     if (!answer) return;
-    if (index + 1 >= questions.length && answeredCount >= questions.length) {
+    if (isFinished && index + 1 >= answeredCount) {
       setPhase("result");
       return;
     }
@@ -249,7 +289,7 @@ export function AnatomyExamPage() {
   }
 
   if (phase === "menu") {
-    if (partsQuery.isLoading) {
+    if (partsQuery.isLoading || activeQuery.isLoading) {
       return (
         <div className="screen">
           <Skeleton height={180} radius="22px" />
@@ -268,7 +308,7 @@ export function AnatomyExamPage() {
       <div className="screen">
         <AnatomyExamMenu parts={partsQuery.data} loading={loadingRun} error={runError} onStart={startRun}>
           {activeQuery.isError && <StateMessage title="Не удалось проверить сохранённую попытку" onRetry={() => activeQuery.refetch()} />}
-          {activeQuery.data && <button type="button" className={styles.primaryButton} onClick={() => {setSource(null); applyRun(activeQuery.data!);}}>Продолжить · {activeQuery.data.answered} из {activeQuery.data.questions.length}</button>}
+          {activeQuery.data && <button type="button" className={styles.primaryButton} onClick={() => {setSource(null); applyRun(activeQuery.data!);}}>Продолжить с вопроса {activeQuery.data.answered + 1} · решено {activeQuery.data.answered} из {activeQuery.data.questions.length}</button>}
           <Card className={styles.settingsCard}>
             <label className={styles.switchRow}>
               <input type="checkbox" role="switch" aria-label="Участвовать в рейтинге" checked={rating} disabled={!preferencesQuery.data || preferencesMutation.isPending} onChange={(event) => preferencesMutation.mutate(event.target.checked)} />
@@ -293,14 +333,14 @@ export function AnatomyExamPage() {
               </>}
             </section>}
           </Card>
-          <button type="button" className={styles.secondaryButton} disabled={loadingRun} onClick={startMistakeWork}><Icon icon={Target} size={18} />Повторить сохранённые ошибки</button>
+          <button type="button" className={styles.secondaryButton} disabled={loadingRun} onClick={() => startMistakeWork()}><Icon icon={Target} size={18} />Повторить сохранённые ошибки</button>
         </AnatomyExamMenu>
       </div>
     );
   }
 
   if (phase === "result") {
-    const percent = questions.length ? Math.round((correctCount / questions.length) * 100) : 0;
+    const percent = answeredCount ? Math.round((correctCount / answeredCount) * 100) : 0;
     const feedback = resultFeedback(percent);
     return (
       <div className="screen">
@@ -317,10 +357,11 @@ export function AnatomyExamPage() {
             </div>
           </div>
           <div className={styles.resultStats}>
-            <div><strong>{questions.length}</strong><span>вопросов</span></div>
+            <div><strong>{answeredCount}</strong><span>решено</span></div>
             <div><strong className={styles.successText}>{correctCount}</strong><span>верно</span></div>
             <div><strong className={mistakes.length ? styles.dangerText : ""}>{mistakes.length}</strong><span>ошибок</span></div>
           </div>
+          {answeredCount < questions.length && <p className={styles.partialNote}>Результат по {answeredCount} из {questions.length} вопросов. Неотвеченные вопросы не считаются ошибками. Неполная попытка не попадает в рейтинг части.</p>}
         </Card>
 
         {answeredCount > 0 && (
@@ -330,7 +371,7 @@ export function AnatomyExamPage() {
           </button>
         )}
         {mistakes.length > 0 && (
-          <button type="button" className={styles.primaryButton} disabled={loadingRun} onClick={startMistakeWork}>
+          <button type="button" className={styles.primaryButton} disabled={loadingRun} onClick={() => startMistakeWork(runId ?? undefined)}>
             <Icon icon={Target} size={18} />
             Работа над ошибками · {mistakes.length}
           </button>
@@ -353,7 +394,7 @@ export function AnatomyExamPage() {
   }
   const wrongCount = answeredCount - correctCount;
   const isReviewing = index < answeredCount;
-  const canMoveForward = index < Math.min(answeredCount, questions.length - 1);
+  const canMoveForward = index < Math.min(isFinished ? answeredCount - 1 : answeredCount, questions.length - 1);
   const forwardLabel = index + 1 === answeredCount && answeredCount < questions.length
     ? "К текущему"
     : "Вперёд";
@@ -362,7 +403,7 @@ export function AnatomyExamPage() {
     <div className={["screen", styles.quizScreen].join(" ")}>
       <div className={styles.quizTop}>
         <div className={styles.quizMeta}>
-          <span>{mode === "mistakes" ? "Работа над ошибками" : source?.title}</span>
+          <span>{mode === "mistakes" ? "Работа над ошибками" : source?.title ?? (runKind === "flash" ? "Флеш-тест" : "Тематическая часть")}</span>
           <strong>{index + 1} / {questions.length}</strong>
         </div>
         <ProgressBar percent={(answeredCount / questions.length) * 100} color="var(--academic-blue)" label="Прогресс теста" />
@@ -448,12 +489,14 @@ export function AnatomyExamPage() {
       )}
       {answer && (
         <button type="button" className={styles.primaryButton} onClick={nextQuestion}>
-          {index + 1 >= questions.length && answeredCount >= questions.length
-            ? "Показать результат"
-            : "Следующий вопрос"}
+          {isFinished && index + 1 >= answeredCount ? "К результату" : "Следующий вопрос"}
           <Icon icon={ArrowRight} size={18} />
         </button>
       )}
+      {!isFinished && <div className={styles.runActions}>
+        {answeredCount > 0 && runKind === "part" && <button type="button" className={styles.secondaryButton} disabled={loadingRun || checking} onClick={finishRun}>Завершить и проверить {answeredCount} ответов</button>}
+        <button type="button" className={styles.textButton} disabled={loadingRun || checking} onClick={leaveRun}>Сохранить и продолжить позже</button>
+      </div>}
     </div>
   );
 }

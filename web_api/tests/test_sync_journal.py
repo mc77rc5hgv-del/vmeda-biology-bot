@@ -43,6 +43,28 @@ def test_concurrent_answers_and_retry_count_once():
         learning.get_anatomy_run(456, run['id'])
 
 
+def test_partial_anatomy_result_is_resumable_until_finished_and_never_ranks_as_full():
+    run = learning.create_anatomy_run(123, 'miniapp', 'part', True, [1, 2, 3])
+    learning.answer_anatomy_run(123, run['id'], 0, 1, 'а', True)
+    learning.answer_anatomy_run(123, run['id'], 1, 2, 'б', False)
+    assert learning.active_anatomy_run(123)['id'] == run['id']
+
+    finished = learning.finish_anatomy_run(123, run['id'])
+    assert finished['answered'] == 2 and finished['correct'] == 1
+    assert finished['finished_at'] and not finished['rating']
+    assert learning.active_anatomy_run(123) is None
+    assert learning.get_anatomy_scores(123, 'part') == {}
+    assert learning.finish_anatomy_run(123, run['id'])['finished_at'] == finished['finished_at']
+    with pytest.raises(HTTPException) as error:
+        learning.answer_anatomy_run(123, run['id'], 2, 3, 'а', True)
+    assert error.value.status_code == 409
+
+    empty = learning.create_anatomy_run(123, 'miniapp', 'part', False, [4])
+    with pytest.raises(HTTPException) as error:
+        learning.finish_anatomy_run(123, empty['id'])
+    assert error.value.status_code == 409
+
+
 def test_anatomy_bank_versions_isolate_mistakes_and_preserve_legacy_runs():
     legacy = learning.create_anatomy_run(123, 'miniapp', 'part', False, [1])
     learning.answer_anatomy_run(123, legacy['id'], 0, 1, 'а', False)

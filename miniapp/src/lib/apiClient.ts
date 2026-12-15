@@ -328,8 +328,8 @@ function toRun(run: AnatomyRunWire): AnatomyRun {
     })),
   };
 }
-export async function startAnatomyRun(kind: AnatomyRun["kind"], partId?: number, rating = false): Promise<AnatomyRun> {
-  return toRun(await apiFetch<AnatomyRunWire>("/api/v1/anatomy/exam/runs", {method: "POST", body: JSON.stringify({kind, part_id: partId, rating})}));
+export async function startAnatomyRun(kind: AnatomyRun["kind"], partId?: number, rating = false, fromRunId?: string): Promise<AnatomyRun> {
+  return toRun(await apiFetch<AnatomyRunWire>("/api/v1/anatomy/exam/runs", {method: "POST", body: JSON.stringify({kind, part_id: partId, rating, from_run_id: fromRunId})}));
 }
 export async function activeAnatomyRun(): Promise<AnatomyRun | null> {
   const run = await apiFetch<AnatomyRunWire | null>("/api/v1/anatomy/exam/runs/active");
@@ -338,6 +338,10 @@ export async function activeAnatomyRun(): Promise<AnatomyRun | null> {
 export async function answerAnatomyRun(runId: string, position: number, selectedIndex: number): Promise<AnatomyExamAnswerResult> {
   const wire = await apiFetch<AnatomyExamAnswerWire>(`/api/v1/anatomy/exam/runs/${encodeURIComponent(runId)}/answer`, {method: "POST", body: JSON.stringify({position, selected_index: selectedIndex})});
   return toAnatomyAnswerResult(wire);
+}
+
+export async function finishAnatomyRun(runId: string): Promise<AnatomyRun> {
+  return toRun(await apiFetch<AnatomyRunWire>(`/api/v1/anatomy/exam/runs/${encodeURIComponent(runId)}/finish`, {method: "POST"}));
 }
 
 export function fetchAnatomyPreferences(): Promise<{rating: boolean}> {

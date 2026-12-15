@@ -21,6 +21,7 @@ from .exam_journal import (
     get_anatomy_run as get_anatomy_run,
     active_anatomy_run as active_anatomy_run,
     answer_anatomy_run as answer_anatomy_run,
+    finish_anatomy_run as finish_anatomy_run,
     get_anatomy_mistakes as get_anatomy_mistakes,
     get_anatomy_scores as get_anatomy_scores,
 )

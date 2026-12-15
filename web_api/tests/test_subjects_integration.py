@@ -486,6 +486,40 @@ def test_anatomy_run_exposes_feedback_only_for_saved_answers_and_keeps_them_immu
     assert changed.status_code == 409
 
 
+def test_anatomy_partial_finish_and_mistakes_from_only_that_run(monkeypatch, tmp_path):
+    monkeypatch.setenv('MINIAPP_LEARNING_DB', str(tmp_path / 'anatomy_partial.sqlite3'))
+    headers = _auth_headers(next(iter(tb.ADMIN_IDS)))
+    started = client.post('/api/v1/anatomy/exam/runs', headers=headers, json={'kind': 'part', 'part_id': 1, 'rating': True})
+    assert started.status_code == 200, started.text
+    first = started.json()
+    question = first['questions'][0]
+    with open('anatomy_exam_test_2026.json', encoding='utf-8') as stream:
+        correct_letter = json.load(stream)['parts'][0]['questions'][0]['correct']
+    wrong_index = next(i for i, letter in enumerate(question['option_letters']) if letter != correct_letter)
+    answered = client.post(f"/api/v1/anatomy/exam/runs/{first['id']}/answer", headers=headers,
+                           json={'position': 0, 'selected_index': wrong_index})
+    assert answered.status_code == 200 and answered.json()['correct'] is False
+    assert client.get('/api/v1/anatomy/exam/runs/active', headers=headers).json()['answered'] == 1
+    finished = client.post(f"/api/v1/anatomy/exam/runs/{first['id']}/finish", headers=headers)
+    assert finished.status_code == 200, finished.text
+    assert finished.json()['answered'] == 1 and finished.json()['rating'] == 0
+    assert client.get('/api/v1/anatomy/exam/runs/active', headers=headers).json() is None
+    second = client.post('/api/v1/anatomy/exam/runs', headers=headers,
+                         json={'kind': 'part', 'part_id': 2, 'rating': False}).json()
+    second_question = second['questions'][0]
+    with open('anatomy_exam_test_2026.json', encoding='utf-8') as stream:
+        second_correct = json.load(stream)['parts'][1]['questions'][0]['correct']
+    second_wrong = next(i for i, letter in enumerate(second_question['option_letters']) if letter != second_correct)
+    assert client.post(f"/api/v1/anatomy/exam/runs/{second['id']}/answer", headers=headers,
+                       json={'position': 0, 'selected_index': second_wrong}).status_code == 200
+    assert client.post(f"/api/v1/anatomy/exam/runs/{second['id']}/finish", headers=headers).status_code == 200
+    review = client.post('/api/v1/anatomy/exam/runs', headers=headers,
+                         json={'kind': 'mistakes', 'from_run_id': first['id']})
+    assert review.status_code == 200, review.text
+    assert [item['num'] for item in review.json()['questions']] == [question['num']]
+    assert 'correct_index' not in review.json()['questions'][0]
+
+
 def test_anatomy_exam_flash_returns_fifty_unique_questions():
     response = client.get("/api/v1/anatomy/exam/flash", headers=_auth_headers(next(iter(tb.ADMIN_IDS))))
     assert response.status_code == 200, response.text
