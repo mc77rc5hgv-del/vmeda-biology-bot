@@ -38,7 +38,7 @@ type Phase = "menu" | "quiz" | "result";
 type RunMode = "standard" | "mistakes";
 type RunSource =
   | { kind: "part"; partId: number; title: string }
-  | { kind: "flash"; title: string };
+  | { kind: "flash" | "exam"; title: string };
 
 interface Mistake {
   question: AnatomyExamQuestion;
@@ -54,6 +54,13 @@ function resultFeedback(percent: number): { emoji: string; title: string; text: 
   if (percent >= 75) return { emoji: "💪", title: "Хорошая работа", text: "Закрепи ошибки — и результат станет ещё выше." };
   if (percent >= 60) return { emoji: "📚", title: "База уже есть", text: "Пройди работу над ошибками и укрепи слабые темы." };
   return { emoji: "🧠", title: "Нужна отработка", text: "Разбери ошибки с пояснениями и повтори попытку." };
+}
+
+function examGrade(correct: number): number {
+  if (correct >= 91) return 5;
+  if (correct >= 71) return 4;
+  if (correct >= 51) return 3;
+  return 2;
 }
 
 export function AnatomyExamPage() {
@@ -374,6 +381,12 @@ export function AnatomyExamPage() {
             <div><strong className={styles.successText}>{correctCount}</strong><span>верно</span></div>
             <div><strong className={mistakes.length ? styles.dangerText : ""}>{mistakes.length}</strong><span>ошибок</span></div>
           </div>
+          {runKind === "exam" && answeredCount === 100 && (
+            <div className={styles.examGrade}>
+              <strong>Оценка {examGrade(correctCount)}</strong>
+              <span>{correctCount} правильных из 100 · 5: от 91 · 4: от 71 · 3: от 51</span>
+            </div>
+          )}
           {answeredCount < questions.length && <p className={styles.partialNote}>Результат по {answeredCount} из {questions.length} вопросов. Неотвеченные вопросы не считаются ошибками. Неполная попытка не попадает в рейтинг части.</p>}
         </Card>
 
@@ -416,7 +429,7 @@ export function AnatomyExamPage() {
     <div className={["screen", styles.quizScreen].join(" ")}>
       <div className={styles.quizTop}>
         <div className={styles.quizMeta}>
-          <span>{mode === "mistakes" ? "Работа над ошибками" : source?.title ?? (runKind === "flash" ? "Флеш-тест" : "Тематическая часть")}</span>
+          <span>{mode === "mistakes" ? "Работа над ошибками" : source?.title ?? (runKind === "flash" ? "Тренировка · флеш-тест" : runKind === "exam" ? "Экзамен" : "Тематическая часть")}</span>
           <strong>{index + 1} / {questions.length}</strong>
         </div>
         <ProgressBar percent={(answeredCount / questions.length) * 100} color="var(--academic-blue)" label="Прогресс теста" />
@@ -538,18 +551,27 @@ function AnatomyExamMenu({
         <div className={styles.metrics}>
           <div><strong>{total.toLocaleString("ru-RU")}</strong><span>вопросов</span></div>
           <div><strong>{parts.length}</strong><span>частей</span></div>
-          <div><strong>50</strong><span>флеш-тест</span></div>
+          <div><strong>100</strong><span>экзамен</span></div>
         </div>
       </section>
 
       {children}
       <PressableCard
         className={styles.flashCard}
-        aria-label="Начать флеш-тест на 50 случайных вопросов"
-        onClick={() => !loading && onStart({ kind: "flash", title: "Флеш-тест · 50 вопросов" })}
+        aria-label="Начать тренировку: флеш-тест на 50 случайных вопросов"
+        onClick={() => !loading && onStart({ kind: "flash", title: "Тренировка · флеш-тест" })}
       >
         <span className={styles.flashIcon}><Icon icon={Shuffle} size={20} /></span>
-        <div><strong>Флеш-тест</strong><span>50 случайных вопросов со всего банка</span></div>
+        <div><strong>Тренировка · флеш-тест</strong><span>50 случайных вопросов со всего банка</span></div>
+        <Icon icon={ChevronRight} size={18} />
+      </PressableCard>
+      <PressableCard
+        className={styles.flashCard}
+        aria-label="Начать экзамен на 100 случайных вопросов"
+        onClick={() => !loading && onStart({ kind: "exam", title: "Экзамен" })}
+      >
+        <span className={styles.flashIcon}><Icon icon={BookOpenCheck} size={20} /></span>
+        <div><strong>Экзамен</strong><span>100 случайных вопросов из всех частей · оценка от 2 до 5</span></div>
         <Icon icon={ChevronRight} size={18} />
       </PressableCard>
 
