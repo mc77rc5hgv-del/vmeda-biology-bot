@@ -676,7 +676,7 @@ async def cb_admin_announce_exam_updates(callback: CallbackQuery):
         study_announcements.winter_session_text,
         lambda: study_announcements.winter_session_keyboard(tb.MINIAPP_URL),
         activates_subscription_sale=True,
-        subscription_sale_rate=0.25,
+        subscription_sale_rate=study_announcements.WINTER_SESSION_SALE_RATE,
         photo_path=study_announcements.WINTER_SESSION_IMAGE,
     )
 

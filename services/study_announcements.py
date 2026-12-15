@@ -17,7 +17,8 @@ from services.content_access import EXAM_TRIAL_HOURS
 
 
 ANATOMY_CAMPAIGN_IMAGE = Path(__file__).resolve().parents[1] / 'images' / 'announcements' / 'anatomy-exam-tests.png'
-WINTER_SESSION_IMAGE = Path(__file__).resolve().parents[1] / 'images' / 'announcements' / 'winter-session-2026.png'
+WINTER_SESSION_IMAGE = Path(__file__).resolve().parents[1] / 'images' / 'announcements' / 'winter-session-exam.jpg'
+WINTER_SESSION_SALE_RATE = 0.10
 OFFER_TIER_IDS = (ANATOMY_TEST_TIER_ID, ANATOMY_HISTOLOGY_TIER_ID, WINTER_TIER_ID, 26)
 QUICK_ACTIONS = {
     **{key: f'announce_offer:{tier_id}'
@@ -36,16 +37,15 @@ def offer_prices():
 
 def winter_session_text():
     return (
-        '🔥 <b>Субботняя скидка −25% на все тарифы — только 24 часа!</b>\n'
-        '<i>Цена снижается автоматически при оплате в боте и Mini App. Затем вернётся обычная цена.</i>\n\n'
-        '❄️ <b>К зимней сессии всё готово в VMEDA</b>\n'
-        '<i>Повторяй теорию и тренируйся на заданиях в боте и Mini App.</i>\n\n'
-        '🦴 <b>Анатомия</b> — обновлённые экзаменационные тесты, разбор ошибок, теория и билеты.\n'
-        '🔬 <b>Гистология</b> — препараты и «Угадай препарат», тесты, диагностики и теория.\n'
-        '🧪 <b>Биохимия</b> — все 22 билета из собранного студенческого перечня уже в разделе '
-        '«Зачёт»: вопросы, ответы и схемы. <i>17 билетов подтверждены, 5 прошлогодних ещё сверяются.</i>\n\n'
-        '<b>Выбирай подходящий тариф ниже</b> или открой бот и Mini App. '
-        '<i>Состав доступа зависит от тарифа.</i> 👇'
+        '🚨 <b>Экзаменационный тест по анатомии стартует завтра!</b>\n\n'
+        '📝 Проверь себя сегодня в режиме <b>«Экзамен»</b> — 100 случайных вопросов '
+        'из 12 разделов, оценка и разбор ошибок.\n\n'
+        f'🔥 <b>−{WINTER_SESSION_SALE_RATE:.0%} на все тарифы · только 24 часа</b>\n'
+        '<i>Скидка применяется автоматически в боте и Mini App.</i>\n\n'
+        '🔬 <b>Гистология</b> — препараты, тесты и теория.\n'
+        '🧪 <b>Биохимия</b> — 22 билета с ответами и схемами <i>(5 прошлогодних)</i>.\n'
+        '🫀 <b>Физиология</b> — карточки и рубежные контроли.\n\n'
+        '👇 <b>Выбери тариф или открой Mini App</b>'
     )
 
 
