@@ -1805,7 +1805,8 @@ def get_anatomy_exam_test_menu_keyboard(user_id: int):
         builder.button(text="🏆 Режим: рейтинговый · сменить", callback_data="anatomy_exam_test_mode_toggle")
     else:
         builder.button(text="🎯 Режим: обычный · сменить", callback_data="anatomy_exam_test_mode_toggle")
-    builder.button(text="⚡ Флэш-тест · 50 вопросов", callback_data="anatomy_exam_test_flash_start")
+    builder.button(text="⚡ Тренировка · флэш-тест · 50 вопросов", callback_data="anatomy_exam_test_flash_start")
+    builder.button(text="📝 Экзамен · 100 вопросов", callback_data="anatomy_exam_test_exam_start")
     builder.button(text="🏆 Рейтинг частей", callback_data="anatomy_exam_test_leaderboard")
     builder.button(text="⚡ Рейтинг флэш-теста", callback_data="anatomy_exam_flash_leaderboard")
     for part in tb.ANATOMY_EXAM_TEST_PARTS:
@@ -1842,7 +1843,8 @@ async def render_anatomy_exam_test_menu(message, user_id: int):
         "",
         mode_line,
         "",
-        "⚡ <b>Флэш-тест</b> — 50 случайных вопросов из всего банка.",
+        "⚡ <b>Тренировка · флэш-тест</b> — 50 случайных вопросов из всего банка.",
+        "📝 <b>Экзамен</b> — 100 случайных вопросов из всех частей. 91–100 верных — 5, 71–90 — 4, 51–70 — 3, до 50 — 2.",
         "",
         "<b>Содержание частей:</b>",
     ]
@@ -1915,6 +1917,37 @@ def start_anatomy_exam_flash_session(user_id: int) -> bool:
     }
     return True
 
+def start_anatomy_exam_exam_session(user_id: int) -> bool:
+    unique_questions = {question['num']: question for question in ANATOMY_EXAM_TEST_ALL_QUESTIONS}
+    if len(unique_questions) < 100:
+        return False
+    ANATOMY_EXAM_TEST_MISTAKES.pop(user_id, None)
+    ANATOMY_EXAM_TEST_SESSIONS[user_id] = {
+        "id": uuid.uuid4().hex[:12],
+        "part_id": None,
+        "queue": random.sample(list(unique_questions.values()), 100),
+        "index": 0,
+        "view_index": 0,
+        "answers": {},
+        "correct": 0,
+        "wrong": 0,
+        "mistakes": [],
+        "is_rating": False,
+        "is_flash": False,
+        "is_exam": True,
+        "is_mistake_work": False,
+    }
+    return True
+
+def get_anatomy_exam_grade(correct: int) -> int:
+    if correct >= 91:
+        return 5
+    if correct >= 71:
+        return 4
+    if correct >= 51:
+        return 3
+    return 2
+
 def start_anatomy_exam_mistake_work_session(user_id: int) -> bool:
     """Start a focused pass containing only the user's latest wrong answers."""
     record = ANATOMY_EXAM_TEST_MISTAKES.get(user_id)
@@ -1943,6 +1976,7 @@ def start_anatomy_exam_mistake_work_session(user_id: int) -> bool:
         "is_flash": False,
         "is_mistake_work": True,
         "origin_is_flash": record.get("is_flash", False),
+        "origin_is_exam": record.get("is_exam", False),
         "awaiting_explanation_next": False,
     }
     return True
@@ -1997,6 +2031,8 @@ async def render_anatomy_exam_test_question(message, user_id: int):
     saved = session.setdefault("answers", {}).get(position)
     if session.get("is_mistake_work"):
         icon, label = "🧠", "РАБОТА НАД ОШИБКАМИ"
+    elif session.get("is_exam"):
+        icon, label = "📝", "ЭКЗАМЕН"
     elif session.get("is_flash"):
         icon, label = "⚡", "ФЛЭШ-ТЕСТ"
     elif session.get("is_rating"):
@@ -2096,7 +2132,7 @@ def get_anatomy_exam_test_mistake_text(mistake: dict, idx: int, total: int) -> s
         lines.append(f"<b>{letter.upper()})</b> {escape(mistake['options'][letter])}{marker}")
     return "\n".join(lines)
 
-def get_anatomy_exam_test_mistake_keyboard(part_id: int, idx: int, total: int, is_flash: bool = False):
+def get_anatomy_exam_test_mistake_keyboard(part_id: int, idx: int, total: int, is_flash: bool = False, is_exam: bool = False):
     builder = InlineKeyboardBuilder()
     nav = []
     if idx > 0:
@@ -2109,7 +2145,9 @@ def get_anatomy_exam_test_mistake_keyboard(part_id: int, idx: int, total: int, i
         text="🧠 Начать работу над ошибками",
         callback_data="anatomy_exam_mistake_work_start",
     ))
-    if is_flash:
+    if is_exam:
+        builder.row(InlineKeyboardButton(text="🔁 Пройти экзамен ещё раз", callback_data="anatomy_exam_test_exam_start"))
+    elif is_flash:
         builder.row(InlineKeyboardButton(text="🔁 Пройти ещё раз", callback_data="anatomy_exam_test_flash_start"))
     else:
         builder.row(InlineKeyboardButton(text="🔁 Пройти часть ещё раз", callback_data=f"anatomy_exam_test_start:{part_id}"))
@@ -2150,12 +2188,19 @@ async def render_anatomy_exam_test_summary(message, user_id: int, aborted: bool 
         text += f"\n\n{feedback_icon} {feedback_text}"
     is_rating = session.get("is_rating", False)
     is_flash = session.get("is_flash", False)
+    is_exam = session.get("is_exam", False)
     if is_mistake_work:
         remaining = len(session["mistakes"])
         if remaining:
             text += f"\n\nОсталось повторить: <b>{remaining}</b>"
         else:
             text += "\n\n🎉 Все ошибки исправлены!"
+    elif is_exam:
+        if not aborted and answered == 100:
+            grade = get_anatomy_exam_grade(session['correct'])
+            text += f"\n\n📝 Оценка за экзамен: <b>{grade}</b> ({session['correct']} из 100)."
+        else:
+            text += "\n\n⚠️ Экзамен не завершён: оценка не выставлена."
     elif is_flash:
         if not aborted and answered:
             is_new_best = record_anatomy_exam_flash_score(user_id, session["correct"], answered)
@@ -2176,6 +2221,8 @@ async def render_anatomy_exam_test_summary(message, user_id: int, aborted: bool 
     part_id = session["part_id"]
     if is_mistake_work:
         pass
+    elif is_exam:
+        builder.button(text="🔁 Повторить экзамен", callback_data="anatomy_exam_test_exam_start")
     elif is_flash:
         builder.button(text="🔁 Повторить флэш-тест", callback_data="anatomy_exam_test_flash_start")
     else:
@@ -2185,6 +2232,7 @@ async def render_anatomy_exam_test_summary(message, user_id: int, aborted: bool 
         ANATOMY_EXAM_TEST_MISTAKES[user_id] = {
             "part_id": part_id,
             "is_flash": origin_is_flash,
+            "is_exam": session.get("origin_is_exam", is_exam),
             "mistakes": session["mistakes"],
         }
         builder.button(
@@ -2224,6 +2272,14 @@ async def cb_anatomy_exam_test_flash_start(callback: CallbackQuery):
     await callback.answer()
     await render_anatomy_exam_test_question(callback.message, callback.from_user.id)
 
+@router.callback_query(F.data == "anatomy_exam_test_exam_start")
+async def cb_anatomy_exam_test_exam_start(callback: CallbackQuery):
+    if not start_anatomy_exam_exam_session(callback.from_user.id):
+        await callback.answer("Недостаточно вопросов", show_alert=True)
+        return
+    await callback.answer()
+    await render_anatomy_exam_test_question(callback.message, callback.from_user.id)
+
 @router.callback_query(F.data.startswith("anatomy_exam_test_answer:"))
 async def cb_anatomy_exam_test_answer(callback: CallbackQuery):
     user_id = callback.from_user.id
@@ -2251,7 +2307,7 @@ async def cb_anatomy_exam_test_answer(callback: CallbackQuery):
         from web_api import learning
         session['saving'] = True
         try:
-            kind = 'mistakes' if session.get('is_mistake_work') else 'flash' if session.get('is_flash') else 'part'
+            kind = 'mistakes' if session.get('is_mistake_work') else 'exam' if session.get('is_exam') else 'flash' if session.get('is_flash') else 'part'
             run_id = 'bot:' + session['id']
             await asyncio.to_thread(
                 learning.create_anatomy_run,
@@ -2365,7 +2421,7 @@ async def cb_anatomy_exam_test_mistakes(callback: CallbackQuery):
         get_anatomy_exam_test_mistake_text(mistakes[idx], idx, len(mistakes)),
         parse_mode="HTML",
         reply_markup=get_anatomy_exam_test_mistake_keyboard(
-            record["part_id"], idx, len(mistakes), record.get("is_flash", False)
+            record["part_id"], idx, len(mistakes), record.get("is_flash", False), record.get("is_exam", False)
         )
     )
 

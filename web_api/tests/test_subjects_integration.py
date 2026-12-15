@@ -543,6 +543,24 @@ def test_anatomy_exam_flash_returns_fifty_unique_questions():
     assert len(set(ids)) == 50
 
 
+def test_anatomy_exam_run_draws_hundred_unique_questions_and_can_resume(monkeypatch, tmp_path):
+    monkeypatch.setenv('MINIAPP_LEARNING_DB', str(tmp_path / 'anatomy_exam.sqlite3'))
+    headers = _auth_headers(next(iter(tb.ADMIN_IDS)))
+    response = client.post('/api/v1/anatomy/exam/runs', headers=headers, json={'kind': 'exam'})
+    assert response.status_code == 200, response.text
+    run = response.json()
+    numbers = [question['num'] for question in run['questions']]
+    assert len(numbers) == len(set(numbers)) == 100
+    assert not run['rating']
+    assert all('correct_index' not in question for question in run['questions'])
+    pending = client.get('/api/v1/anatomy/exam/runs/unfinished', headers=headers).json()
+    assert pending[0]['title'] == 'Экзамен'
+    assert pending[0]['total'] == 100
+    resumed = client.get(f"/api/v1/anatomy/exam/runs/{run['id']}", headers=headers)
+    assert resumed.status_code == 200
+    assert [question['num'] for question in resumed.json()['questions']] == numbers
+
+
 def test_histology_default_locked_for_user_with_no_trial_no_subscription_no_referrals():
     """Свежий тестовый пользователь никогда не открывал раздел в самом боте -- значит, пробный
     период (выдаётся только стейтфул-версией гейта, histology_gate_ok, побочным эффектом визита в

@@ -146,7 +146,7 @@ export interface AnatomyExamQuestion {
 
 export interface AnatomyRun {
   id: string;
-  kind: "part" | "flash" | "mistakes";
+  kind: "part" | "flash" | "exam" | "mistakes";
   rating: boolean;
   questions: AnatomyExamQuestion[];
   answered: number;

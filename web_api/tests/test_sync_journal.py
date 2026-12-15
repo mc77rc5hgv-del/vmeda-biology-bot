@@ -78,6 +78,18 @@ def test_multiple_anatomy_parts_remain_independently_resumable():
     assert error.value.status_code == 409
 
 
+def test_bot_anatomy_exam_has_unique_questions_and_grade_boundaries():
+    from handlers.anatomy import (
+        ANATOMY_EXAM_TEST_SESSIONS, get_anatomy_exam_grade,
+        start_anatomy_exam_exam_session,
+    )
+    assert start_anatomy_exam_exam_session(123)
+    session = ANATOMY_EXAM_TEST_SESSIONS.pop(123)
+    assert len(session['queue']) == len({question['num'] for question in session['queue']}) == 100
+    assert not session['is_rating']
+    assert [get_anatomy_exam_grade(score) for score in (0, 50, 51, 70, 71, 90, 91, 100)] == [2, 2, 3, 3, 4, 4, 5, 5]
+
+
 def test_anatomy_bank_versions_isolate_mistakes_and_preserve_legacy_runs():
     legacy = learning.create_anatomy_run(123, 'miniapp', 'part', False, [1])
     learning.answer_anatomy_run(123, legacy['id'], 0, 1, 'а', False)
