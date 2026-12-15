@@ -32,16 +32,11 @@
   line-height: 1;
 }
 .label strong { font-size: 36px; font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
-.label span { margin-left: 2px; font-size: 22px; }
+.label span:last-child { margin-left: 2px; font-size: 22px; }
 .label small { color: var(--ink-secondary); font-size: var(--text-sm); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .gauge[data-play="true"] .fill { animation: sweep 850ms cubic-bezier(.32, 0, .18, 1) both; }
   .gauge[data-play="true"] .label { animation: reveal 450ms ease-out both; }
-}
-
-@keyframes sweep {
-  from { stroke-dashoffset: 100; }
 }
 
 @keyframes reveal {

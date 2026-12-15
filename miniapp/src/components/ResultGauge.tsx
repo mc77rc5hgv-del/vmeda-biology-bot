@@ -1,17 +1,22 @@
-import { useEffect, useId } from "react";
-import { startResultHaptics } from "../lib/telegram";
+import { useId, useLayoutEffect, useRef } from "react";
+import { animateResult } from "../lib/resultSweep";
+import { resultImpact } from "../lib/telegram";
 import styles from "./ResultGauge.module.css";
 
 const arc = "M42 124a60 60 0 1 1 60 0";
 
 export function ResultGauge({ percent, animate = true }: { percent: number; animate?: boolean }) {
   const gradient = useId();
+  const fill = useRef<SVGPathElement>(null);
+  const count = useRef<HTMLSpanElement>(null);
   const value = Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent))) : 0;
   const play = animate && value > 0;
 
-  useEffect(() => {
-    if (play) return startResultHaptics();
-  }, [play]);
+  useLayoutEffect(() => {
+    if (play && fill.current && count.current) {
+      return animateResult(fill.current, count.current, value, resultImpact);
+    }
+  }, [play, value]);
 
   return (
     <div className={styles.gauge} data-play={play} role="img" aria-label={`Верно ${value}%`}>
@@ -24,12 +29,12 @@ export function ResultGauge({ percent, animate = true }: { percent: number; anim
         </defs>
         <path d={arc} stroke="currentColor" opacity=".14" />
         {value > 0 && (
-          <path className={styles.fill} d={arc} pathLength="100" stroke={`url(#${gradient})`}
+          <path ref={fill} className={styles.fill} d={arc} pathLength="100" stroke={`url(#${gradient})`}
             strokeDasharray="100 100" strokeDashoffset={100 - value} />
         )}
       </svg>
       <div className={styles.label} aria-hidden="true">
-        <strong>{value}<span>%</span></strong>
+        <strong><span ref={count}>{value}</span><span>%</span></strong>
         <small>верно</small>
       </div>
     </div>

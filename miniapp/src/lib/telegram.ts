@@ -37,6 +37,7 @@ interface TelegramWebApp {
   viewportHeight: number;
   viewportStableHeight: number;
   isExpanded: boolean;
+  isActive?: boolean;
   isFullscreen?: boolean;
   safeAreaInset?: TelegramInsets;
   contentSafeAreaInset?: TelegramInsets;
@@ -180,25 +181,10 @@ export function hapticImpact(style: "light" | "medium" | "heavy" = "light"): voi
   webApp?.HapticFeedback?.impactOccurred(style);
 }
 
-/** One crescendo during the result gauge's 850 ms sweep, only on mobile Telegram. */
-export function startResultHaptics(): (() => void) | undefined {
+export function resultImpact(style: "soft" | "light" | "medium"): void {
   if (!webApp?.HapticFeedback?.impactOccurred || !["ios", "android", "android_x"].includes(webApp.platform)
-      || webApp.isVersionAtLeast?.("6.1") === false || document.hidden) return;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  if (reduced.matches) return;
-
-  const timers = ([["light", 120], ["medium", 490], ["heavy", 820]] as const).map(([style, delay]) =>
-    window.setTimeout(() => {
-      if (document.hidden || reduced.matches) return;
-      try { hapticImpact(style); } catch { /* Some clients expose haptics without implementing them. */ }
-    }, delay)
-  );
-  function stop() {
-    timers.forEach((timer) => window.clearTimeout(timer));
-    document.removeEventListener("visibilitychange", stop);
-  }
-  document.addEventListener("visibilitychange", stop);
-  return stop;
+      || webApp.isActive === false || webApp.isVersionAtLeast?.("6.1") === false) return;
+  try { webApp.HapticFeedback.impactOccurred(style); } catch { /* Haptics are optional. */ }
 }
 
 /** Показывает системную кнопку "Назад" Telegram и вызывает onBack при нажатии — используется
