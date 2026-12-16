@@ -30,6 +30,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, FSInputFile, InlineK
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import telegram_bot as tb
+from handlers import rollcall_contest
 from services.account_blocks import is_blocked, update_block
 from services.telegram_ui import escaped_text_pages
 
@@ -93,6 +94,7 @@ def get_admin_menu():
     builder.button(text="💳🚫 Снять админа платежей", callback_data="admin_revoke_payment_admin_prompt")
     builder.button(text="✉️ Написать пользователю", callback_data="admin_dm_prompt")
     builder.button(text="⚔️ Битва рефералов", callback_data="admin_battle_menu")
+    builder.button(text="📋 Перекличка · проголосовавшие", callback_data="admin_rollcall")
     builder.button(text="💰 Записать донат рублями", callback_data="admin_donation_prompt")
     builder.button(text="💎 Выдать подписку по username/ID", callback_data="admin_subscription_prompt")
     builder.button(text="💎👥 Выдать подписку нескольким сразу", callback_data="admin_bulk_subscription_prompt")
@@ -191,7 +193,8 @@ def get_admin_announcements_keyboard(back_callback: str = "admin_panel"):
     builder.button(text="📣 Анонс Экзамена (ТЕСТ/теория/практика)", callback_data="admin_announce_anatomy_exam_confirm")
     builder.button(text="📣 Анонс теста по латыни", callback_data="admin_announce_anatomy_latin_confirm")
     builder.button(text="📣 Анонс VMedA AI", callback_data="admin_announce_ai_confirm")
-    builder.button(text="📋 Анонс переклички первого курса", callback_data="admin_announce_rollcall_confirm")
+    rollcall_label = "📋 Анонс конкурса групп" if tb.rollcall_contest_configured() else "📋 Анонс переклички первого курса"
+    builder.button(text=rollcall_label, callback_data="admin_announce_rollcall_confirm")
     builder.button(text="🔙 Назад", callback_data=back_callback)
     builder.adjust(1)
     return builder.as_markup()
@@ -622,6 +625,10 @@ async def cb_admin_battle_menu(callback: CallbackQuery):
         parse_mode="HTML",
         reply_markup=get_admin_battle_keyboard()
     )
+
+@router.callback_query((F.data == "admin_rollcall") | F.data.startswith("admin_rc_group:"))
+async def cb_admin_rollcall(callback: CallbackQuery):
+    await rollcall_contest.admin_callback(tb, callback)
 
 @router.callback_query(F.data == "admin_announcements_menu")
 async def cb_admin_announcements_menu(callback: CallbackQuery):
