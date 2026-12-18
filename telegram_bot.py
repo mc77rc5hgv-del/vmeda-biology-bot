@@ -43,8 +43,10 @@ from ai.router import AIRefusalError
 from ai.service import solve as solve_ai_request
 from ai.task import TaskRepresentation
 from ai.vision import resize_image as resize_image_for_ai
+from handlers import rollcall_contest
 from repositories import knowledge
 from services.account_blocks import AccountDeliveryBlocked, BLOCKED_MESSAGE, is_blocked
+from services.rollcall_contest import is_configured as rollcall_contest_configured
 
 # Когда файл запущен напрямую (python3 telegram_bot.py — так его стартует Railway, см.
 # railway.json), Python грузит его как модуль "__main__", а не "telegram_bot". Но handlers/*.py
@@ -1250,6 +1252,9 @@ def get_rollcall_announcement_keyboard():
 
 @dp.callback_query(F.data == "rollcall_menu")
 async def cb_rollcall_menu(callback: CallbackQuery):
+    if rollcall_contest_configured():
+        await rollcall_contest.public_callback(sys.modules[__name__], callback, overview=True)
+        return
     await callback.answer()
     await safe_edit_text(
         callback.message,
@@ -1260,10 +1265,16 @@ async def cb_rollcall_menu(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "rollcall_taken")
 async def cb_rollcall_taken(callback: CallbackQuery):
+    if rollcall_contest_configured():
+        await rollcall_contest.public_callback(sys.modules[__name__], callback, overview=True)
+        return
     await callback.answer("У этой группы уже есть подтверждённый представитель. Спасибо! 🙏", show_alert=True)
 
 @dp.callback_query(F.data.startswith("rollcall_group:"))
 async def cb_rollcall_group(callback: CallbackQuery):
+    if rollcall_contest_configured():
+        await rollcall_contest.public_callback(sys.modules[__name__], callback, overview=True)
+        return
     n = int(callback.data.split(":")[1])
     if not (1 <= n <= ROLLCALL_GROUP_COUNT):
         await callback.answer("Группа не найдена", show_alert=True)
@@ -1285,10 +1296,17 @@ async def cb_rollcall_group(callback: CallbackQuery):
     )
     await notify_admins_of_rollcall_request(n, callback.from_user)
 
+@dp.callback_query(F.data.startswith(("rc_group:", "rc_vote:")))
+async def cb_rollcall_contest(callback: CallbackQuery):
+    await rollcall_contest.public_callback(sys.modules[__name__], callback)
+
 @dp.callback_query(F.data.startswith("rollcall_confirm:"))
 async def cb_rollcall_confirm(callback: CallbackQuery):
     if not is_admin(callback.from_user.id):
         await callback.answer()
+        return
+    if rollcall_contest_configured():
+        await callback.answer("Этот запрос относится к прошлой перекличке.", show_alert=True)
         return
     _, n_raw, target_id_raw = callback.data.split(":")
     n = int(n_raw)
@@ -1334,6 +1352,9 @@ async def cb_rollcall_confirm(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "admin_announce_rollcall_confirm")
 async def cb_admin_announce_rollcall_confirm(callback: CallbackQuery):
+    if rollcall_contest_configured():
+        await rollcall_contest.announcement_preview(sys.modules[__name__], callback)
+        return
     from services.admin_broadcast import preview_text_preset
 
     await preview_text_preset(sys.modules[__name__], callback, get_rollcall_announcement_text,
@@ -2178,12 +2199,14 @@ def get_main_menu(user_id: int = None):
     )
     battle_active = is_battle_active()
     battle_label = "⚔️ Битва рефералов 🔥" if battle_active else "⚔️ Битва рефералов"
-    rollcall_confirmed_count = get_rollcall_confirmed_count()
+    rollcall_label = "📋 Перекличка" if rollcall_contest_configured() else (
+        f"📋 Перекличка ({get_rollcall_confirmed_count()}/{ROLLCALL_GROUP_COUNT})"
+    )
     builder.row(
         InlineKeyboardButton(text=battle_label, callback_data="referral_battle",
                              style="danger" if battle_active else None),
         InlineKeyboardButton(
-            text=f"📋 Перекличка ({rollcall_confirmed_count}/{ROLLCALL_GROUP_COUNT})",
+            text=rollcall_label,
             callback_data="rollcall_menu",
         ),
     )
@@ -2806,8 +2829,15 @@ SECTION_DEEPLINKS = {
 }
 
 # ==================== ОБРАБОТЧИКИ ====================
+def _rollcall_payload(text: str | None) -> str | None:
+    parts = (text or "").split(maxsplit=1)
+    if len(parts) == 2 and parts[0].split("@", 1)[0] == "/start" and rollcall_contest.is_start_payload(parts[1]):
+        return parts[1]
+    return None
+
 @dp.message(F.chat.type == "private", ~F.successful_payment, lambda message: bool(
-    message.from_user and stats.get("badge_drafts", {}).get(str(message.from_user.id), {}).get("active")
+    message.from_user and not _rollcall_payload(message.text)
+    and stats.get("badge_drafts", {}).get(str(message.from_user.id), {}).get("active")
 ))
 async def handle_badge_order_input(message: Message):
     await badges_handlers.handle_input(message)
@@ -2818,10 +2848,17 @@ async def cmd_start(message: Message):
     user_id = message.from_user.id
     from services import storefront_login
 
+    contest_payload = _rollcall_payload(message.text)
+    if contest_payload and message.chat.type != "private":
+        return
     is_new_user = user_id not in stats["total_users"]
     stats["total_users"].add(user_id)
     stats["start_count"] += 1
     save_stats()
+
+    if contest_payload:
+        await rollcall_contest.open_from_start(sys.modules[__name__], message, contest_payload)
+        return
 
     payload = message.text.split(maxsplit=1)
     if len(payload) > 1 and payload[1].startswith(storefront_login.PAYLOAD_PREFIX):
