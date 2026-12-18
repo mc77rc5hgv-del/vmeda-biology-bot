@@ -45,6 +45,53 @@ def paid(row, **changes):
 
 
 @pytest.mark.asyncio
+async def test_gift_invoices_bind_the_friend_and_extend_the_same_plan(service):
+    from services.payments import gifts
+
+    tb = service.tb
+    buyer, friend, other = 777123, 777124, 777125
+    tb.stats['total_users'].update({friend, other})
+    tb.stats['user_username'].update({str(buyer): 'gifter', str(friend): 'friend'})
+    tb.grant_subscription(friend, 32, 'stars', 449, persist=False)
+    original = copy.deepcopy(tb.get_subscription(friend))
+    amount = gifts.price(tb, 32, 'codeepay')
+
+    async def open_invoice(token, recipient):
+        await gifts.reserve(tb, token, buyer_id=buyer, recipient_id=recipient, tier_id=32,
+                            subject=None, note='Привет <b>♥</b>', method='codeepay', amount=amount)
+        return await service.checkout(buyer, 32, None, token, gifts.SOURCE, expected_price=amount)
+
+    row = await open_invoice('gift-friend', friend)
+    second = await open_invoice('gift-other', other)
+    assert row['kind'] == second['kind'] == 'gift'
+    assert row['id'] != second['id']
+    assert tb.get_subscription(friend) == original
+    with pytest.raises(PaymentMismatch):
+        await service.settle(row, paid(row, amount_minor=row['amount_minor'] - 100))
+    await service.settle(row, paid(row))
+    await service.settle(row, paid(row))
+    assert service.ledger.get(row['id'])['state'] == 'applied'
+    assert tb.get_subscription(buyer) is None and tb.get_subscription(other) is None
+    assert tb.get_subscription(friend)['expires'] == original['expires'] + 14 * 86400
+    recipient_messages = [c.args[1] for c in tb.bot.send_message.await_args_list if c.args[0] == friend]
+    assert len(recipient_messages) == 1 and '@gifter' in recipient_messages[0]
+    assert '&lt;b&gt;♥&lt;/b&gt;' in recipient_messages[0]
+
+    # The friend bought a different plan while the bank checkout was open.
+    tb.grant_subscription(other, 28, 'stars', 1000, persist=False)
+    prior = copy.deepcopy(tb.get_subscription(other))
+    await service.settle(second, paid(second))
+    assert service.ledger.get(second['id'])['state'] == 'review'
+    assert tb.get_subscription(other) == prior and tb.get_subscription(buyer) is None
+    assert not any(c.args[0] == other for c in tb.bot.send_message.await_args_list)
+    service.provider.fetch_payment = AsyncMock(return_value=paid(second))
+    with pytest.raises(ValueError, match='активная подписка'):
+        await service.reconcile(second['id'], next(iter(tb.ADMIN_IDS)), 'apply_review',
+                                note='Подтверждена проверка подарка')
+    assert tb.get_subscription(other) == prior and tb.get_subscription(buyer) is None
+
+
+@pytest.mark.asyncio
 async def test_anatomy_campaign_quote_matches_catalog_stars_and_sbp(service):
     from web_api.routers.subscriptions import _catalog
     from web_api.subscriptions import invoice_fields
