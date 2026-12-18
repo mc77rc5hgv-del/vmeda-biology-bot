@@ -13,14 +13,15 @@ from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
 from aiogram.types import Update
 
 from _bootstrap import tb
-from handlers.admin import get_admin_menu
-from services import rollcall_contest as store
+from handlers.admin import get_admin_announcements_keyboard, get_admin_menu
+from services import admin_broadcast, rollcall_contest as store
 
 ADMIN = next(iter(tb.ADMIN_IDS))
 ALICE, BOB, ASSISTANT, PAYMENT_ADMIN = 770000001, 770000002, 770000003, 770000004
 ENV = {
+    "ROLLCALL_CONTEST_ENABLED": "1",
     "ROLLCALL_CONTEST_ID": "winter-test",
-    "ROLLCALL_CONTEST_GROUPS": ",".join(f"25-ЛД-{n}" for n in range(1, 41)),
+    "ROLLCALL_CONTEST_GROUPS": "",
     "ROLLCALL_CONTEST_ENDS_AT": "",
 }
 
@@ -54,20 +55,41 @@ async def main():
             patch.dict(tb.stats, {"assistant_admins": [ASSISTANT], "payment_admins": [PAYMENT_ADMIN]}):
         contest = store.configured_contest()
         first, second, *remaining = contest.groups
-        assert len(remaining) == 38
+        dentistry = ("25-СТ-31", "25-СТ-32", "25-СТ-33", "25-СТ-34")
+        assert len(remaining) == 42 and tuple(contest.groups.values())[-4:] == dentistry
         first_vote, second_vote = (f"rc_vote:{contest.id}:{key}" for key in (first, second))
         admin_group = f"admin_rc_group:{contest.id}:{first}:0"
         old_groups = list(contest.groups.values())
         with patch.dict(os.environ, ROLLCALL_CONTEST_GROUPS=",".join(reversed(old_groups))):
             assert store.configured_contest().groups == contest.groups
-        with patch.dict(os.environ, ROLLCALL_CONTEST_GROUPS=""):
+        with patch.dict(os.environ, ROLLCALL_CONTEST_ENABLED=""):
             assert store.configured_contest() is None
+            assert tuple(store.configured_contest(preview=True).groups.values())[-4:] == dentistry
+            announce = "admin_announce_rollcall_contest"
+            assert any(button.callback_data == announce
+                       for row in get_admin_announcements_keyboard().inline_keyboard for button in row)
+            preview = (await click(announce, ADMIN))[-1]
+            assert "Предпросмотр" in preview.text and "<b>44</b>" in preview.text
+            assert "Зимняя сессия" in preview.text
+            assert buttons(preview)[0].url.endswith("?start=rollcall")
+            assert [b.callback_data for b in buttons(preview)] == [None, "admin_announcements_menu"]
+            assert ADMIN not in admin_broadcast.drafts
+            assert isinstance((await click(announce, BOB))[-1], AnswerCallbackQuery)
+        with patch.object(admin_broadcast, "preview_text_preset", AsyncMock()) as preset:
+            await click("admin_announce_rollcall_contest", ADMIN)
+            preset.assert_awaited_once()
+            _, _, content, markup = preset.await_args.args
+            assert "<b>44</b>" in content() and markup().inline_keyboard[0][0].url.endswith("?start=rollcall")
+            with patch.dict(os.environ, ROLLCALL_CONTEST_ENDS_AT="2000-01-01T00:00:00+03:00"):
+                assert "Предпросмотр" in (await click("admin_announce_rollcall_contest", ADMIN))[-1].text
+            assert preset.await_count == 1
         menu = await click("rollcall_menu", ALICE, "test_student")
         assert isinstance(menu[-1], EditMessageText)
         label_buttons = buttons(menu[-1])
-        assert len(label_buttons) == 41
+        assert len(label_buttons) == 45
         assert label_buttons[0].text == "25-ЛД-1 · 0"
         assert label_buttons[39].text == "25-ЛД-40 · 0"
+        assert tuple(label.text for label in label_buttons[40:44]) == tuple(f"{name} · 0" for name in dentistry)
 
         card = (await click(label_buttons[0].callback_data, ALICE, "test_student"))[-1]
         assert "Голосов: <b>0</b>" in card.text

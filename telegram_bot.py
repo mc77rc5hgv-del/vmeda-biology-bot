@@ -1237,11 +1237,6 @@ async def notify_admins_of_rollcall_request(n: int, user) -> None:
             logger.exception("Не удалось уведомить админа %s о перекличке", admin_id)
 
 def get_rollcall_announcement_text() -> str:
-    if rollcall_contest_configured():
-        return (
-            f"📋 <b>Перекличка · конкурс групп</b>\n\n{rollcall_contest.RULES}\n\n"
-            "Открой перекличку, выбери свою группу и голосуй."
-        )
     return (
         f"📋 <b>ПЕРЕКЛИЧКА ПЕРВОГО КУРСА!</b>\n{DIVIDER}\n\n"
         "Собираем по одному представителю от каждой группы первого курса, чтобы быть на связи с курсом.\n\n"
@@ -1357,6 +1352,9 @@ async def cb_rollcall_confirm(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "admin_announce_rollcall_confirm")
 async def cb_admin_announce_rollcall_confirm(callback: CallbackQuery):
+    if rollcall_contest_configured():
+        await rollcall_contest.announcement_preview(sys.modules[__name__], callback)
+        return
     from services.admin_broadcast import preview_text_preset
 
     await preview_text_preset(sys.modules[__name__], callback, get_rollcall_announcement_text,

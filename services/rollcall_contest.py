@@ -11,10 +11,14 @@ from datetime import datetime
 from pathlib import Path
 
 CONTEST_ID = re.compile(r"[a-z0-9-]{1,24}")
+DEFAULT_GROUPS = (
+    *(f"25-ЛД-{n}" for n in range(1, 41)),
+    *(f"25-СТ-{n}" for n in range(31, 35)),
+)
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("ROLLCALL_CONTEST_GROUPS", "").strip())
+    return os.environ.get("ROLLCALL_CONTEST_ENABLED", "").strip() == "1"
 
 
 @dataclass(frozen=True)
@@ -27,15 +31,15 @@ class Contest:
         return self.ends_at is None or time.time() < self.ends_at.timestamp()
 
 
-def configured_contest() -> Contest | None:
-    labels = os.environ.get("ROLLCALL_CONTEST_GROUPS", "")
-    if not labels.strip():
+def configured_contest(*, preview: bool = False) -> Contest | None:
+    if not preview and not is_configured():
         return None
     contest_id = os.environ.get("ROLLCALL_CONTEST_ID", "winter-2027").strip()
     if not CONTEST_ID.fullmatch(contest_id):
         raise ValueError("Invalid ROLLCALL_CONTEST_ID")
 
-    names = [name.strip() for name in labels.split(",")]
+    labels = os.environ.get("ROLLCALL_CONTEST_GROUPS", "")
+    names = [name.strip() for name in labels.split(",")] if labels.strip() else DEFAULT_GROUPS
     if len(names) > 90 or any(not name or len(name) > 32 or not name.isprintable() for name in names):
         raise ValueError("Invalid ROLLCALL_CONTEST_GROUPS")
     # Ключ зависит от названия группы. Перестановка списка не меняет ссылки и голоса.

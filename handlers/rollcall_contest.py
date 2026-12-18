@@ -33,9 +33,9 @@ def _private(message, user_id: int) -> bool:
     return chat is not None and chat.type == "private" and chat.id == user_id
 
 
-def _load_contest(tb):
+def _load_contest(tb, *, preview=False):
     try:
-        return store.configured_contest()
+        return store.configured_contest(preview=preview)
     except ValueError as error:
         tb.logger.error("Настройки группового конкурса некорректны: %s", error)
         return None
@@ -48,6 +48,49 @@ def _deadline(contest) -> str:
         cutoff = contest.ends_at.astimezone(timezone(timedelta(hours=3)))
         return f"Голосование до {cutoff:%d.%m.%Y, %H:%M} МСК."
     return "Голосование открыто."
+
+
+def _start_url(tb, payload=START) -> str:
+    return f"https://t.me/{tb.BOT_USERNAME.lstrip('@')}?start={payload}"
+
+
+async def announcement_preview(tb, callback) -> None:
+    uid = callback.from_user.id
+    if not tb.is_admin(uid) or not _private(callback.message, uid):
+        await callback.answer("Доступно администратору в личном чате.", show_alert=True)
+        return
+    contest = _load_contest(tb, preview=True)
+    if contest is None:
+        await callback.answer("Проверь настройки конкурса.", show_alert=True)
+        return
+
+    text = (
+        "🏆 <b>Перекличка VMEDA · конкурс групп</b>\n\n"
+        "Соберите свою группу в боте и поборитесь за подписку <b>«Зимняя сессия»</b>. "
+        "Победит группа, набравшая больше всего голосов.\n\n"
+        f"👥 В списке <b>{len(contest.groups)}</b> учебных групп. Открой перекличку, "
+        "найди свою группу и проголосуй. <b>Один аккаунт — один голос.</b> "
+        "Ссылку на карточку группы можно отправить одногруппникам прямо из бота.\n\n"
+        "📚 В VMEDA собраны тесты по анатомии, препараты и тесты по гистологии, "
+        "вопросы к зачёту по биохимии и материалы по нормальной физиологии."
+    )
+    if contest.ends_at is not None and contest.is_open():
+        text += f"\n\n{_deadline(contest)}"
+    button = InlineKeyboardButton(text="🗳 Открыть перекличку", url=_start_url(tb), style="primary")
+    keyboard = InlineKeyboardBuilder()
+    keyboard.row(button)
+    if store.is_configured() and contest.is_open():
+        from services.admin_broadcast import preview_text_preset
+
+        await preview_text_preset(tb, callback, lambda: text, keyboard.as_markup)
+        return
+
+    await callback.answer()
+    keyboard.button(text="🔙 Анонсы", callback_data="admin_announcements_menu")
+    await tb.safe_edit_text(
+        callback.message, f"<i>Предпросмотр. Отправка станет доступна при открытом голосовании.</i>\n\n{text}",
+        parse_mode="HTML", reply_markup=keyboard.adjust(1).as_markup(),
+    )
 
 
 def _group_callback(action: str, contest, key: str) -> str:
@@ -84,7 +127,7 @@ async def _screen(tb, contest, user_id: int, key: str | None):
         builder.button(text="🗳 Голосовать за эту группу", callback_data=_group_callback("rc_vote", contest, key),
                        style="success")
     if contest.is_open():
-        link = f"https://t.me/{tb.BOT_USERNAME.lstrip('@')}?start={START}_{contest.id}_{key}"
+        link = _start_url(tb, f"{START}_{contest.id}_{key}")
         share = urlencode({"url": link, "text": f"Голосуем за {group} в перекличке VMEDA"})
         builder.button(text="↗️ Поделиться с группой", url=f"https://t.me/share/url?{share}")
     builder.button(text="🔙 Все группы", callback_data="rollcall_menu")
