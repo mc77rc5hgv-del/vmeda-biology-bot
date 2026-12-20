@@ -30,6 +30,15 @@ def main() -> None:
         assert question["correct"] in question["options"], question["num"]
         assert len(set(question["options"].values())) == len(question["options"]), question["num"]
 
+    # Moodle ВМедА confirms the anatomical shape, independently of option order.
+    question = questions[163]
+    assert question["num"] == 164 and "metacarpophalangeae II-V" in question["question"]
+    assert "spheroideae" in question["options"][question["correct"]]
+    # These three items use Gayvoronsky's classification, in line with the legacy key.
+    for number, anatomical_shape in {176: "плоская;", 181: "коническая;", 242: "цилиндрическая;"}.items():
+        question = questions[number - 1]
+        assert question["options"][question["correct"]] == anatomical_shape, number
+
     feedback = json.loads(FEEDBACK_PATH.read_text(encoding="utf-8"))
     assert feedback["bank_version"] == bank["bank_version"]
     assert feedback["total_questions"] == 1073
