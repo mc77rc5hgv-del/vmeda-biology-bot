@@ -34,6 +34,10 @@ def main() -> None:
     question = questions[163]
     assert question["num"] == 164 and "metacarpophalangeae II-V" in question["question"]
     assert "spheroideae" in question["options"][question["correct"]]
+    question = questions[239]
+    assert question["num"] == 240 and "distantia intertrochanterica" in question["question"]
+    assert question["options"][question["correct"]] == "30-32 см;"
+    assert set(question["options"].values()) == {"25-27 см;", "30-32 см;", "20-21 см;", "27-29 см;", "29-31 см."}
     # These three items use Gayvoronsky's classification, in line with the legacy key.
     for number, anatomical_shape in {176: "плоская;", 181: "коническая;", 242: "цилиндрическая;"}.items():
         question = questions[number - 1]
