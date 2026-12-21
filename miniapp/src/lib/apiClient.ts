@@ -705,6 +705,7 @@ export async function fetchHistologyStats(): Promise<HistologyStats> {
 export async function fetchHistologySpecimen(specimenId: string, scope: HistologyCatalogScope): Promise<HistologySpecimen> {
   const wire = await apiFetch<HistologySpecimenWire & {
     protocol: string;
+    practical_protocol?: HistologySpecimen["practicalProtocol"];
     images: string[];
     image_guides?: HistologySpecimen["imageGuides"];
     metadata_note?: string;
@@ -714,6 +715,7 @@ export async function fetchHistologySpecimen(specimenId: string, scope: Histolog
   return {
     ...toHistologySummary(wire),
     protocol: wire.protocol,
+    practicalProtocol: wire.practical_protocol,
     images: wire.images.map(absoluteApiUrl),
     imageGuides: wire.image_guides ?? [],
     metadataNote: wire.metadata_note ?? "",

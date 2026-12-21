@@ -9,6 +9,32 @@ PHOTO_CATALOG = Path(__file__).resolve().parents[1] / "histology_exam_photo_cata
 
 
 @lru_cache(maxsize=1)
+def _practical_catalog() -> tuple[dict, dict]:
+    path = Path(__file__).resolve().parents[1] / "histology_practical_protocols.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    # PDF numbers differ from both catalogues. Some sections cover two stains.
+    by_id = {sid: row for row in data["protocols"] for sid in row["ids"]}
+    return by_id, data["diagnostic_notes"]
+
+
+def practical_protocol(specimen_id: str, *, exam: bool) -> dict | None:
+    by_id, diagnostic_notes = _practical_catalog()
+    row = by_id.get(specimen_id)
+    if not row:
+        return None
+    pages = str(row["page"])
+    if "last_page" in row:
+        pages += f"–{row['last_page']}"
+    notes = [row.get("note"), diagnostic_notes.get(specimen_id) if not exam else None]
+    return {
+        "title": row["title"],
+        "reference": f"Практикум · с. {pages}",
+        "paragraphs": row["paragraphs"],
+        "note": " ".join(filter(None, notes)),
+    }
+
+
+@lru_cache(maxsize=1)
 def exam_photo_catalog() -> dict[str, list[dict]]:
     return json.loads(PHOTO_CATALOG.read_text(encoding="utf-8"))
 

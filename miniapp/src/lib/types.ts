@@ -202,6 +202,12 @@ export interface HistologySpecimenSummary {
 
 export interface HistologySpecimen extends HistologySpecimenSummary {
   protocol: string;
+  practicalProtocol?: {
+    title: string;
+    reference: string;
+    paragraphs: string[];
+    note: string;
+  } | null;
   images: string[];
   imageGuides: Array<{ kind: "micrograph" | "diagram"; visible: string; note: string }>;
   metadataNote: string;

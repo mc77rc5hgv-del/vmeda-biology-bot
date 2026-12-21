@@ -221,6 +221,7 @@ def get_histology_exam_specimen(
     return {
         **_histology_specimen_payload(group_id, group, specimen, diagnostics=scope == "diagnostics"),
         "protocol": specimen.get("protocol", ""),
+        "practical_protocol": histology_content.practical_protocol(specimen_id, exam=scope == "exam"),
         "images": [f"{media_base}/{index}" for index, _ in enumerate(specimen.get("images", []))],
         "image_guides": specimen.get("image_guides", []),
         "metadata_note": specimen.get("metadata_note", ""),
