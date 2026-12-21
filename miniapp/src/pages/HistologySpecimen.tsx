@@ -81,12 +81,8 @@ function StudyNotes({ specimen }: { specimen: HistologySpecimen }) {
   return (
     <div className={styles.notes}>
       {practical && (
-        <details className={styles.practical}>
-          <summary>
-            <Icon icon={ClipboardList} size={20} />
-            Протокол описания
-            <Icon icon={ChevronDown} size={18} />
-          </summary>
+        <section className={styles.practical}>
+          <h2><Icon icon={ClipboardList} size={20} /> Протокол описания</h2>
           <div className={styles.protocol}>
             <div>
               <h3>{practical.title}</h3>
@@ -95,10 +91,14 @@ function StudyNotes({ specimen }: { specimen: HistologySpecimen }) {
             {practical.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
             {practical.note && <aside><strong>Примечание</strong> {practical.note}</aside>}
           </div>
-        </details>
+        </section>
       )}
-      <section className={styles.theory}>
-        <h2><Icon icon={BookOpen} size={20} /> Как распознать препарат</h2>
+      <details className={styles.theory}>
+        <summary>
+          <Icon icon={BookOpen} size={20} />
+          Как распознать препарат
+          <Icon icon={ChevronDown} size={18} />
+        </summary>
         <div className={styles.protocol}>
           {paragraphs.map((paragraph, index) => {
             const heading = /^(Ориентиры[^:\n]*|Отличие[^:\n]*):\s*/.exec(paragraph);
@@ -111,7 +111,7 @@ function StudyNotes({ specimen }: { specimen: HistologySpecimen }) {
           })}
         </div>
         {specimen.metadataNote && <p className={styles.metadataNote}>{specimen.metadataNote}</p>}
-      </section>
+      </details>
     </div>
   );
 }
