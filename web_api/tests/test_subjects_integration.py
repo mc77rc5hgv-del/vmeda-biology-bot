@@ -691,6 +691,42 @@ def test_histology_exam_catalog_practical_reveal_and_grade():
     assert {item["id"] for item in repeated.json()} == {specimen_id}
 
 
+def test_histology_practical_protocols_follow_specimen_ids_and_scope():
+    headers = _auth_headers(next(iter(tb.ADMIN_IDS)))
+    base = "/api/v1/histology/exam"
+    assert client.get(f"{base}/specimens/d2_02").status_code == 401
+    for scope, expected in (("exam", 50), ("diagnostics", 62)):
+        catalog = client.get(f"{base}/catalog?scope={scope}", headers=headers).json()
+        items = [item for group in catalog["groups"] for item in group["specimens"]]
+        assert all("practical_protocol" not in item for item in items)
+        protocols = {}
+        for item in items:
+            sid = item["id"]
+            detail = client.get(f"{base}/specimens/{sid}?scope={scope}", headers=headers).json()
+            assert detail["protocol"]
+            if protocol := detail["practical_protocol"]:
+                assert protocol["paragraphs"] and all(p.strip() for p in protocol["paragraphs"])
+                assert "ids" not in protocol
+                protocols[sid] = protocol
+        assert len(protocols) == expected
+        assert "эритроциты" in " ".join(protocols["d2_02"]["paragraphs"])
+        assert "Спинной мозг" in protocols["d4_49"]["title"]
+        assert "материнская" in protocols["d5_62"]["title"]
+        assert "плодная" in protocols["d5_61"]["title"]
+        if scope == "exam":
+            assert "12-перстная кишка" in protocols["exam-duodenum"]["title"]
+            assert protocols["exam-lung-azan"] == protocols["d4_35"]
+            assert protocols["exam-kidney-azan"] == protocols["d4_37"]
+            assert not protocols["d3_11"]["note"]
+        else:
+            assert "другая окраска" in protocols["d3_11"]["note"]
+            assert "d3_23" not in protocols and "d1_05" not in protocols
+            assert "продольный" in protocols["d2_05"]["title"]
+            assert "поперечный" in protocols["d2_06"]["title"]
+            assert "с. 10–11" in protocols["d2_10"]["reference"]
+            assert "зона дегенерации" in " ".join(protocols["d2_10"]["paragraphs"])
+
+
 def test_histology_import_serves_the_same_reviewed_frame_and_caption(monkeypatch, tmp_path):
     from PIL import Image
     from scripts import import_histology_exam_photos as importer

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, BookOpen, Images, Lock, Microscope, ScanSearch } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, ClipboardList, Images, Lock, Microscope, ScanSearch } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Icon } from "../components/Icon";
@@ -65,6 +65,48 @@ function SpecimenImages({ specimen, viewer }: { specimen: HistologySpecimen; vie
   );
 }
 
+function StudyNotes({ specimen }: { specimen: HistologySpecimen }) {
+  const practical = specimen.practicalProtocol;
+  const paragraphs = specimen.protocol.split(/\n\s*\n/).map((item) => item.trim()).filter(Boolean);
+
+  return (
+    <div className={styles.notes}>
+      {practical && (
+        <details className={styles.practical}>
+          <summary>
+            <Icon icon={ClipboardList} size={20} />
+            Протокол описания
+            <Icon icon={ChevronDown} size={18} />
+          </summary>
+          <div className={styles.protocol}>
+            <div>
+              <h3>{practical.title}</h3>
+              <span>{practical.reference}</span>
+            </div>
+            {practical.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
+            {practical.note && <aside><strong>Примечание</strong> {practical.note}</aside>}
+          </div>
+        </details>
+      )}
+      <section className={styles.theory}>
+        <h2><Icon icon={BookOpen} size={20} /> Как распознать препарат</h2>
+        <div className={styles.protocol}>
+          {paragraphs.map((paragraph, index) => {
+            const heading = /^(Ориентиры[^:\n]*|Отличие[^:\n]*):\s*/.exec(paragraph);
+            return (
+              <div key={index}>
+                {heading && <h3>{heading[1]}</h3>}
+                <p>{heading ? paragraph.slice(heading[0].length) : paragraph}</p>
+              </div>
+            );
+          })}
+        </div>
+        {specimen.metadataNote && <p className={styles.metadataNote}>{specimen.metadataNote}</p>}
+      </section>
+    </div>
+  );
+}
+
 export function HistologySpecimenPage() {
   const { specimenId = "" } = useParams();
   const navigate = useNavigate();
@@ -126,8 +168,6 @@ export function HistologySpecimenPage() {
       </div>
     );
   }
-  const paragraphs = specimen.protocol.split(/\n\s*\n/).map((item) => item.trim()).filter(Boolean);
-
   return (
     <div className={`screen ${styles.screen}`}>
       {backButton}
@@ -142,23 +182,9 @@ export function HistologySpecimenPage() {
         )}
       </header>
 
-      <div className={styles.studyLayout}>
-        <SpecimenImages key={specimen.id} specimen={specimen} viewer={viewer} />
-        <section className={styles.theory}>
-          <h2><Icon icon={BookOpen} size={20} /> Как распознать препарат</h2>
-          <div className={styles.protocol}>
-            {paragraphs.map((paragraph, index) => {
-              const heading = /^(Ориентиры[^:\n]*|Отличие[^:\n]*):\s*/.exec(paragraph);
-              return (
-                <div key={index}>
-                  {heading && <h3>{heading[1]}</h3>}
-                  <p>{heading ? paragraph.slice(heading[0].length) : paragraph}</p>
-                </div>
-              );
-            })}
-          </div>
-          {specimen.metadataNote && <p className={styles.metadataNote}>{specimen.metadataNote}</p>}
-        </section>
+      <div key={`${scope}:${specimen.id}`} className={styles.studyLayout}>
+        <SpecimenImages specimen={specimen} viewer={viewer} />
+        <StudyNotes specimen={specimen} />
       </div>
 
       {catalogQuery.isError ? (

@@ -195,6 +195,12 @@ def get_histology_specimen_keyboard(diag_key: str, spec_id: str, exam: bool = Fa
         )
     if n_img:
         builder.button(text=f"🖼 Изображения ({n_img})", callback_data=f"histology_img:{diag_key}:{spec_id}:0{suffix}")
+    if histology_content.practical_protocol(spec_id, exam=exam):
+        builder.button(
+            text="📋 Протокол описания",
+            callback_data=f"histology_protocol:{diag_key}:{spec_id}{suffix}",
+            style="primary",
+        )
     builder.adjust(1)
     builder.row(InlineKeyboardButton(text="🔙 К списку препаратов", callback_data=f"histology_topic:{diag_key}{suffix}"))
     return builder.as_markup()
@@ -311,15 +317,35 @@ async def cb_histology_topic(callback: CallbackQuery):
         reply_markup=get_histology_topic_keyboard(diag_key, exam)
     )
 
+@router.callback_query(F.data.startswith("histology_protocol:"))
 @router.callback_query(F.data.startswith("histology_specimen:"))
 async def cb_histology_specimen(callback: CallbackQuery):
     if not await histology_gate_ok(callback):
         return
-    _, diag_key, spec_id, *context = callback.data.split(":")
+    action, diag_key, spec_id, *context = callback.data.split(":")
     exam = context == ["exam"]
     spec = get_histology_specimen(diag_key, spec_id, exam)
     if not spec:
         await callback.answer("Препарат не найден", show_alert=True)
+        return
+    if action == "histology_protocol":
+        protocol = histology_content.practical_protocol(spec_id, exam=exam)
+        if not protocol:
+            await callback.answer("Для этого препарата нет протокола в практикуме", show_alert=True)
+            return
+        await callback.answer()
+        parts = [
+            f"📋 <b>Протокол описания</b>\n{escape(protocol['title'])}",
+            f"<i>{escape(protocol['reference'])}</i>",
+            *(escape(p) for p in protocol["paragraphs"]),
+        ]
+        if protocol["note"]:
+            parts.append(f"<b>Примечание</b>\n{escape(protocol['note'])}")
+        suffix = ":exam" if exam else ""
+        await tb.safe_edit_text(
+            callback.message, "\n\n".join(parts), parse_mode="HTML",
+            reply_markup=_menu([], f"histology_specimen:{diag_key}:{spec_id}{suffix}"),
+        )
         return
     await callback.answer()
     await tb.safe_edit_text(

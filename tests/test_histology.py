@@ -164,6 +164,35 @@ async def main():
     assert not excluded.message.edits and excluded._answers[0][1]
     print("histology main menu, official exam list and diagnostics navigation: OK")
 
+    # One shared source, two independent catalogues. Check every real callback and return path.
+    missing = {"d1_01", "d1_02", "d1_03", "d1_05", "d1_06", "d1_09", "d1_10", "d3_23", "d3_33"}
+    for exam, bank in [(True, histology.histology_content.exam_groups(tb.HISTOLOGY)), (False, tb.HISTOLOGY)]:
+        covered = 0
+        for group_id, group in bank.items():
+            for item in group["specimens"]:
+                sid = item["id"]
+                keyboard = tb.get_histology_specimen_keyboard(group_id, sid, exam=exam)
+                actions = [b.callback_data for row in keyboard.inline_keyboard for b in row
+                           if b.callback_data.startswith("histology_protocol:")]
+                if not exam and sid in missing:
+                    assert not actions, sid
+                    continue
+                assert len(actions) == 1 and len(actions[0].encode()) <= 64, sid
+                opened = FakeCB(actions[0])
+                await tb.cb_histology_specimen(opened)
+                text, back = opened.message.edits[0]
+                check_html(text)
+                assert "Протокол описания" in text and "Практикум" in text
+                assert len(text.encode("utf-16-le")) <= 8192
+                assert back.inline_keyboard[-1][0].callback_data == actions[0].replace("histology_protocol:", "histology_specimen:")
+                covered += 1
+        assert covered == (50 if exam else 62)
+    for data in ("histology_protocol:diagnostika_3:d3_23", "histology_protocol:diagnostika_2:d2_01:exam"):
+        unavailable = FakeCB(data)
+        await tb.cb_histology_specimen(unavailable)
+        assert not unavailable.message.edits and unavailable._answers[0][1]
+    print("histology practical protocols, markup and navigation: OK")
+
     theory = FakeCB("histology_theory_q:100:98")
     await histology.cb_histology_theory_answer(theory)
     assert "Роль кафедры" in theory.message.edits[0][0]
