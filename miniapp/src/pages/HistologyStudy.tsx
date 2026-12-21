@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, Info, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Icon } from "../components/Icon";
+import { ZoomableMicrograph, type MicrographHandle } from "../components/ZoomableMicrograph";
 import { Skeleton } from "../components/Skeleton";
 import { StateMessage } from "../components/StateMessage";
 import {
@@ -11,6 +12,7 @@ import {
   fetchHistologyTestQuestion,
   fetchHistologyTheory,
   fetchHistologyTheoryAnswer,
+  histologyTheoryImageUrl,
   startHistologyTest,
   type HistologyTestAnswer,
   type HistologyTestQuestion,
@@ -31,13 +33,19 @@ export function HistologyTheoryPage() {
   const navigate = useNavigate();
   const { number } = useParams();
   const back = number ? theoryPath : examPath;
+  const figures = useRef(new Map<number, MicrographHandle>());
   const list = useQuery({ queryKey: ["histology-theory"], queryFn: fetchHistologyTheory, enabled: !number });
   const answer = useQuery({
     queryKey: ["histology-theory", number],
     queryFn: () => fetchHistologyTheoryAnswer(number!),
     enabled: Boolean(number),
   });
-  useTelegramBackButton(() => navigate(back));
+  useTelegramBackButton(() => {
+    for (const figure of figures.current.values()) {
+      if (figure.closeFullscreen()) return;
+    }
+    navigate(back);
+  });
 
   return (
     <div className={`screen ${styles.examScreen}`}>
@@ -48,7 +56,21 @@ export function HistologyTheoryPage() {
           : (
             <article className={styles.studyAnswer} key={answer.data.number}>
               <h1>{answer.data.number}. {answer.data.title}</h1>
-              {answer.data.paragraphs.map((p, index) => <p key={index}><strong>{p.label}</strong> {p.text}</p>)}
+              {answer.data.paragraphs.map((p, index) => p.image ? (
+                <figure key={index} className={styles.theoryFigure}>
+                  <ZoomableMicrograph
+                    ref={(handle) => {
+                      if (handle) figures.current.set(index, handle);
+                      else figures.current.delete(index);
+                    }}
+                    src={histologyTheoryImageUrl(answer.data.number, index)}
+                    alt={p.text}
+                  />
+                  <figcaption>{p.text}</figcaption>
+                </figure>
+              ) : (
+                <p key={index}>{p.label && <strong>{p.label} </strong>}{p.text}</p>
+              ))}
             </article>
           )
       ) : (

@@ -82,10 +82,17 @@ def theory_sections() -> list[dict]:
             if match is None:
                 raise ValueError(f"Некорректный заголовок вопроса: {heading}")
             number = int(match[1])
+            answer = re.sub(r"^<!-- PDF \d+-\d+ -->\s*", "", answer)
             paragraphs = []
             for paragraph in re.split(r"\n\s*\n", answer.strip()):
-                label, _, body = paragraph.removeprefix("**").partition("** ")
-                paragraphs.append({"label": label, "text": body})
+                image = re.fullmatch(r"!\[(.+)\]\(images/histology_theory/(p\d+-\d+\.(?:jpg|png))\)", paragraph)
+                if image:
+                    paragraphs.append({"label": "", "text": image[1], "image": image[2]})
+                elif paragraph.startswith("**"):
+                    label, _, body = paragraph[2:].partition("**")
+                    paragraphs.append({"label": label, "text": body.strip()})
+                else:
+                    paragraphs.append({"label": "", "text": paragraph})
             questions.append({"number": number, "title": match[2], "paragraphs": paragraphs})
         sections.append({"id": questions[0]["number"], "title": section_title, "questions": questions})
     return sections
@@ -100,6 +107,17 @@ def theory_catalog() -> list[dict]:
         }
         for section in theory_sections()
     ]
+
+
+def theory_image(number: int, index: int) -> Path | None:
+    question = theory_questions().get(number)
+    if question is None or not 0 <= index < len(question["paragraphs"]):
+        return None
+    filename = question["paragraphs"][index].get("image")
+    if not filename:
+        return None
+    path = ROOT / "images" / "histology_theory" / filename
+    return path if path.is_file() else None
 
 
 @lru_cache(maxsize=1)
