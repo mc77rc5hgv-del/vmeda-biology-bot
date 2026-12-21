@@ -1444,7 +1444,7 @@ def test_histology_written_exam_exposes_theory_and_checks_test_answers():
     assert [q["number"] for q in rows] == list(range(1, 98))
     detail = client.get(f"{exam}/theory/47", headers=headers).json()
     assert detail["title"] == rows[46]["title"]
-    assert any("прехордальной пластинки" in paragraph["text"] for paragraph in detail["paragraphs"])
+    assert any("энтодермы передней кишки" in paragraph["text"] for paragraph in detail["paragraphs"])
     assert client.get(f"{exam}/theory/98", headers=headers).status_code == 404
 
     notes = client.get(f"{exam}/theory/92", headers=headers).json()["paragraphs"]
