@@ -1083,8 +1083,12 @@ export type HistologyTheorySection = {
   questions: { number: number; title: string }[];
 };
 export type HistologyTheoryAnswer = HistologyTheorySection["questions"][number] & {
-  paragraphs: { label: string; text: string }[];
+  paragraphs: { label: string; text: string; image?: string }[];
 };
+
+export function histologyTheoryImageUrl(number: number, index: number) {
+  return absoluteApiUrl(`/api/v1/histology/exam/theory/${number}/media/${index}`);
+}
 type HistologyTestSummary = { id: string; number: number; question: string; module_id: string };
 export type HistologyTestQuestion = Omit<HistologyTestSummary, "module_id"> & { options: string[] };
 export type HistologyTestAnswer = {
