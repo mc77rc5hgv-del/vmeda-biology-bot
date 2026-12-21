@@ -193,6 +193,43 @@ async def main():
         assert not unavailable.message.edits and unavailable._answers[0][1]
     print("histology practical protocols, markup and navigation: OK")
 
+    questions = histology.histology_exam.theory_questions()
+    assert list(questions) == list(range(1, 98))
+    pictures = set()
+    for section in histology.histology_exam.theory_catalog():
+        for row in section["questions"]:
+            n = row["number"]
+            question = questions[n]
+            assert question["paragraphs"]
+            rendered = []
+            for page in range(len(histology._theory_pages(question))):
+                cb = FakeCB(f"histology_theory_q:{n}:{section['id']}:{page}")
+                await histology.cb_histology_theory_answer(cb)
+                body, keyboard = cb.message.edits[0]
+                check_html(body)
+                rendered.append(unescape(body))
+                buttons = [b.callback_data for line in keyboard.inline_keyboard for b in line]
+                assert buttons[-1] == f"histology_theory:{section['id']}"
+                for data in buttons:
+                    assert len(data.encode()) <= 64
+                    if data.startswith("histology_theory_pic:"):
+                        picture = FakeCB(data)
+                        await histology.cb_histology_theory_image(picture)
+                        file, caption, _ = picture.message.photos[0]
+                        assert os.path.isfile(file.path) and len(caption) < 1024
+                        pictures.add(file.path)
+            for paragraph in question["paragraphs"]:
+                assert any(paragraph["text"] in body for body in rendered)
+    assert len(pictures) == 44
+    assert questions[92]["paragraphs"][0]["label"] == "Оплодотворение"
+    assert sum("image" in p for p in questions[82]["paragraphs"]) == 2
+    with patch.object(histology, "can_visit", return_value=False):
+        locked = FakeCB("histology_theory_pic:92:3")
+        await histology.cb_histology_theory_image(locked)
+        assert not locked.message.photos and locked.message.edits
+    print("97 histology answers and 44 illustrations: OK")
+
+    # An existing button should still open the same topic after renumbering.
     theory = FakeCB("histology_theory_q:100:98")
     await histology.cb_histology_theory_answer(theory)
     assert "Роль кафедры" in theory.message.edits[0][0]

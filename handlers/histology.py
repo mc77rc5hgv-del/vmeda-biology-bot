@@ -677,28 +677,87 @@ async def cb_histology_theory(callback: CallbackQuery):
         back = "histology_exam"
     else:
         title = section["title"]
-        rows = [(f"{q['number']}. {q['title'][:65]}", f"histology_theory_q:{q['number']}:{section['id']}")
+        rows = [(f"{q['number']}. {q['title'][:65]}", f"histology_theory_q:{q['number']}:{section['id']}:0")
                 for q in section["questions"]]
         back = "histology_theory"
     await tb.safe_edit_text(callback.message, escape(title), reply_markup=_menu(rows, back))
 
 
-@router.callback_query(F.data.regexp(r"^histology_theory_q:\d{1,3}:\d{1,3}$"))
+def _theory_pages(question):
+    pages = []
+    parts, rows = [], []
+    for index, paragraph in enumerate(question["paragraphs"]):
+        label = paragraph["label"]
+        text = escape(paragraph["text"])
+        if label:
+            text = f"<b>{escape(label)}</b> {text}".rstrip()
+        if "image" in paragraph:
+            text = f"📎 {text}"
+        if parts and len("\n\n".join([*parts, text])) > 3500:
+            pages.append(("\n\n".join(parts), rows))
+            parts, rows = [], []
+        parts.append(text)
+        if "image" in paragraph:
+            rows.append((text[:60], f"histology_theory_pic:{question['number']}:{index}"))
+    pages.append(("\n\n".join(parts), rows))
+    return pages
+
+
+@router.callback_query(F.data.regexp(r"^histology_theory_q:\d{1,3}:\d{1,3}(?::\d{1,3})?$"))
 async def cb_histology_theory_answer(callback: CallbackQuery):
     if not await histology_gate_ok(callback):
         return
-    _, number, section = callback.data.split(":")
-    question = histology_exam.theory_questions().get(int(number))
-    if question is None:
+    number, section, *position = map(int, callback.data.split(":")[1:])
+    if not position:
+        # Buttons in previously sent messages used the old 100-question syllabus.
+        if number == 99:
+            await callback.answer("Перечень изменился. Откройте теорию заново.", show_alert=True)
+            return
+        if 21 <= number <= 53:
+            number -= 1
+        elif 54 <= number <= 81:
+            number -= 2
+        elif number == 94:
+            number = 93  # Chorion is now covered in the extraembryonic organs table.
+        elif number in (95, 96):
+            number = 94
+        elif number in (97, 98):
+            number -= 2
+        elif number == 100:
+            number = 97
+        section = next((s["id"] for s in reversed(histology_exam.theory_sections()) if s["id"] <= number), 1)
+    page = position[0] if position else 0
+    question = histology_exam.theory_questions().get(number)
+    pages = _theory_pages(question) if question else []
+    if not 0 <= page < len(pages):
         await callback.answer("Вопрос не найден", show_alert=True)
         return
     await callback.answer()
-    paragraphs = [f"<b>{escape(p['label'])}</b> {escape(p['text'])}" for p in question["paragraphs"]]
     title = f"<b>{number}. {escape(question['title'])}</b>"
+    body, rows = pages[page]
+    if len(pages) > 1:
+        title += f"\n<i>Страница {page + 1} из {len(pages)}</i>"
+        for target, label in ((page - 1, "← Предыдущая страница"), (page + 1, "Следующая страница →")):
+            if 0 <= target < len(pages):
+                rows.append((label, f"histology_theory_q:{number}:{section}:{target}"))
     await tb.safe_edit_text(
-        callback.message, "\n\n".join([title, *paragraphs]), parse_mode="HTML",
-        reply_markup=_menu([], f"histology_theory:{section}"),
+        callback.message, f"{title}\n\n{body}", parse_mode="HTML",
+        reply_markup=_menu(rows, f"histology_theory:{section}"),
     )
+
+
+@router.callback_query(F.data.regexp(r"^histology_theory_pic:\d{1,3}:\d{1,3}$"))
+async def cb_histology_theory_image(callback: CallbackQuery):
+    if not await histology_gate_ok(callback):
+        return
+    number, index = map(int, callback.data.split(":")[1:])
+    path = histology_exam.theory_image(number, index)
+    if path is None:
+        await callback.answer("Иллюстрация не найдена", show_alert=True)
+        return
+    await callback.answer()
+    caption = histology_exam.theory_questions()[number]["paragraphs"][index]["text"]
+    await callback.message.answer_photo(FSInputFile(path), caption=f"№ {number} · {caption}")
 
 
 _TEST_SESSIONS: dict[int, dict] = {}

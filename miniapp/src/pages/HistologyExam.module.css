@@ -218,6 +218,8 @@
   text-decoration: none;
 }
 .studyAnswer { padding: 18px; }
+.theoryFigure { margin: 18px 0; min-width: 0; }
+.theoryFigure figcaption { margin-top: 8px; text-align: center; color: var(--ink-secondary); line-height: 1.4; }
 .studyAnswer h1, .studyAnswer h2 { font-size: var(--text-xl); line-height: 1.35; overflow-wrap: anywhere; }
 .studyAnswer p { margin-top: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .studyFilter { display: grid; gap: 8px; font-weight: var(--weight-semibold); }

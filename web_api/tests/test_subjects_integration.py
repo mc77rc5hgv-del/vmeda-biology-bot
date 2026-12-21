@@ -1441,11 +1441,23 @@ def test_histology_written_exam_exposes_theory_and_checks_test_answers():
     theory = client.get(f"{exam}/theory", headers=headers)
     assert theory.status_code == 200
     rows = [q for section in theory.json() for q in section["questions"]]
-    assert [q["number"] for q in rows] == list(range(1, 101))
-    detail = client.get(f"{exam}/theory/48", headers=headers).json()
-    assert detail["title"] == rows[47]["title"]
-    assert any("прехордальной пластинки" in paragraph["text"] for paragraph in detail["paragraphs"])
-    assert client.get(f"{exam}/theory/101", headers=headers).status_code == 404
+    assert [q["number"] for q in rows] == list(range(1, 98))
+    detail = client.get(f"{exam}/theory/47", headers=headers).json()
+    assert detail["title"] == rows[46]["title"]
+    assert any("энтодермы передней кишки" in paragraph["text"] for paragraph in detail["paragraphs"])
+    assert client.get(f"{exam}/theory/98", headers=headers).status_code == 404
+
+    notes = client.get(f"{exam}/theory/92", headers=headers).json()["paragraphs"]
+    images = [i for i, p in enumerate(notes) if p.get("image")]
+    assert len(images) == 2
+    media = f"{exam}/theory/92/media"
+    assert client.get(f"{media}/{images[0]}").status_code == 401
+    for index in images:
+        photo = client.get(f"{media}/{index}", headers=headers)
+        assert photo.status_code == 200 and photo.headers["content-type"] == "image/jpeg"
+        assert photo.content.startswith(b"\xff\xd8")
+    for index in (-1, 0, len(notes)):
+        assert client.get(f"{media}/{index}", headers=headers).status_code == 404
 
     catalog_response = client.get(f"{exam}/tests", headers=headers)
     assert catalog_response.status_code == 200
