@@ -14,6 +14,7 @@ import {
   fetchHistologyTheory,
   fetchHistologyTheoryAnswer,
   histologyTheoryImageUrl,
+  histologyTheorySourceUrl,
   startHistologyTest,
   type HistologyTestAnswer,
   type HistologyTestQuestion,
@@ -28,6 +29,34 @@ const letters = ["А", "Б", "В", "Г"];
 
 function BackLink({ to, children }: { to: string; children: string }) {
   return <Link className={styles.backButton} to={to}><Icon icon={ArrowLeft} size={18} /> {children}</Link>;
+}
+
+function SourcePages({ question, pages, onViewer }: {
+  question: number;
+  pages: number[];
+  onViewer: (handle: MicrographHandle | null) => void;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  return (
+    <section className={styles.sourcePages} aria-label="Исходный конспект">
+      <div>
+        <span>Конспект</span>
+        {pages.map(page => (
+          <button key={page} type="button" aria-pressed={selected === page}
+            aria-label={`Страница ${page} конспекта`}
+            onClick={() => setSelected(selected === page ? null : page)}>
+            Стр. {page}
+          </button>
+        ))}
+      </div>
+      {selected !== null && (
+        <ZoomableMicrograph key={selected} ref={onViewer}
+          src={histologyTheorySourceUrl(question, selected)}
+          alt={`Исходный конспект · вопрос №${question} · страница ${selected}`}
+        />
+      )}
+    </section>
+  );
 }
 
 export function HistologyTheoryPage() {
@@ -57,6 +86,14 @@ export function HistologyTheoryPage() {
           : (
             <article className={styles.studyAnswer} key={answer.data.number}>
               <h1>{answer.data.number}. {answer.data.title}</h1>
+              {answer.data.source_pages?.length ? (
+                <SourcePages question={answer.data.number} pages={answer.data.source_pages}
+                  onViewer={handle => {
+                    if (handle) figures.current.set(-1, handle);
+                    else figures.current.delete(-1);
+                  }}
+                />
+              ) : null}
               {answer.data.paragraphs.map((p, index) => p.image ? (
                 <figure key={index} className={styles.theoryFigure}>
                   <ZoomableMicrograph
@@ -77,6 +114,12 @@ export function HistologyTheoryPage() {
       ) : (
         <>
           <h1>Теоретические вопросы</h1>
+          {list.data && (
+            <div className={styles.theoryHint}>
+              {list.data.reduce((total, section) => total + section.questions.length, 0)} вопросов.
+              В каждом ответе можно открыть страницы исходного конспекта.
+            </div>
+          )}
           {list.isPending ? <Skeleton height={210} />
             : list.isError ? <StateMessage title="Не удалось загрузить вопросы" onRetry={() => list.refetch()} />
             : list.data.map((section) => (
