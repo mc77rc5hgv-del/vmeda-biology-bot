@@ -52,6 +52,12 @@ async def check_winter_link():
         assert isinstance(denied, AnswerCallbackQuery) and denied.show_alert
         member.return_value = True
         check_offers(await send_update(4, callback_query=callback), True)
+        academy, = study_announcements.winter_session_keyboard().inline_keyboard[4]
+        offer = await send_update(40, callback_query={**callback, "data": academy.callback_data})
+        assert isinstance(offer, SendMessage) and "Вся академия" in offer.text
+        assert any(b.callback_data == "buy_sub_stars:28" for row in offer.reply_markup.inline_keyboard for b in row)
+        denied = await send_update(41, callback_query={**callback, "data": "announce_offer:27"})
+        assert isinstance(denied, AnswerCallbackQuery) and denied.show_alert
         assert tb.access.subscription_sale_until() == until
         clock.return_value = until
         check_offers(await send_update(5, message=message), False)
@@ -82,8 +88,11 @@ async def main():
         f"announce_offer:{tier_id}" for tier_id in study_announcements.OFFER_TIER_IDS
     ]
     assert buttons[2].style == "primary" and buttons[3].style == "success"
-    assert buttons[4].url == "https://t.me/vmeda_examen_bot" and buttons[4].style == "primary"
-    assert buttons[5].web_app.url == "https://example.com/app" and buttons[5].style == "success"
+    assert len(buttons) == 7 and all(len(row) == 1 for row in markup.inline_keyboard)
+    assert buttons[4].text == "💎 Вся академия" and buttons[4].style == "danger"
+    assert buttons[4].callback_data == "announce_offer:28"
+    assert buttons[5].url == "https://t.me/vmeda_examen_bot" and buttons[5].style == "primary"
+    assert buttons[6].web_app.url == "https://example.com/app" and buttons[6].style == "success"
 
     admin_id = next(iter(tb.ADMIN_IDS))
     callback = SimpleNamespace(from_user=SimpleNamespace(id=admin_id), data="admin_announce_exam_updates",

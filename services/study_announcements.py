@@ -6,6 +6,7 @@ from aiogram.types import WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from services.access import (
+    ACADEMY_TIER_ID,
     ANATOMY_HISTOLOGY_TIER_ID,
     ANATOMY_TEST_TIER_ID,
     BIOCHEMISTRY_CREDIT_BENEFIT,
@@ -55,6 +56,8 @@ def winter_session_keyboard(miniapp_url: str | None = None):
     builder.button(text='🔬 Анатомия + гистология', callback_data=QUICK_ACTIONS['комплект'])
     builder.button(text='📚 Зимняя сессия', callback_data=QUICK_ACTIONS['сессия'], style='primary')
     builder.button(text='👑 До конца 2 курса', callback_data=QUICK_ACTIONS['весь-курс'], style='success')
+    academy = SUBSCRIPTION_TIERS[ACADEMY_TIER_ID]
+    builder.button(text=f"{academy['emoji']} {academy['title']}", callback_data=f'announce_offer:{ACADEMY_TIER_ID}', style='danger')
     builder.button(text='🤖 Открыть бота', url='https://t.me/vmeda_examen_bot', style='primary')
     if miniapp_url:
         builder.button(text='📱 Открыть Mini App', web_app=WebAppInfo(url=miniapp_url), style='success')
