@@ -970,8 +970,13 @@ export type HistologyTheorySection = {
   questions: { number: number; title: string }[];
 };
 export type HistologyTheoryAnswer = HistologyTheorySection["questions"][number] & {
+  source_pages?: number[];
   paragraphs: { label: string; text: string; image?: string }[];
 };
+
+export function histologyTheorySourceUrl(number: number, page: number) {
+  return absoluteApiUrl(`/api/v1/histology/exam/theory/${number}/source/${page}`);
+}
 
 export function histologyTheoryImageUrl(number: number, index: number) {
   return absoluteApiUrl(`/api/v1/histology/exam/theory/${number}/media/${index}`);

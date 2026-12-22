@@ -672,7 +672,9 @@ async def cb_histology_theory(callback: CallbackQuery):
         return
     await callback.answer()
     if section is None:
-        title = "Теоретические вопросы"
+        count = sum(len(s["questions"]) for s in sections)
+        title = (f"Теоретические вопросы · {count}\n\n"
+                 "Выберите тему и вопрос. Под ответом можно открыть страницы исходного конспекта со схемами.")
         rows = [(s["title"], f"histology_theory:{s['id']}") for s in sections]
         back = "histology_exam"
     else:
@@ -735,6 +737,8 @@ async def cb_histology_theory_answer(callback: CallbackQuery):
     await callback.answer()
     title = f"<b>{number}. {escape(question['title'])}</b>"
     body, rows = pages[page]
+    for source_page in question["source_pages"]:
+        rows.append((f"📄 Конспект · стр. {source_page}", f"histology_theory_source:{number}:{source_page}"))
     if len(pages) > 1:
         title += f"\n<i>Страница {page + 1} из {len(pages)}</i>"
         for target, label in ((page - 1, "← Предыдущая страница"), (page + 1, "Следующая страница →")):
@@ -743,6 +747,21 @@ async def cb_histology_theory_answer(callback: CallbackQuery):
     await tb.safe_edit_text(
         callback.message, f"{title}\n\n{body}", parse_mode="HTML",
         reply_markup=_menu(rows, f"histology_theory:{section}"),
+    )
+
+
+@router.callback_query(F.data.regexp(r"^histology_theory_source:\d{1,3}:\d{1,2}$"))
+async def cb_histology_theory_source(callback: CallbackQuery):
+    if not await histology_gate_ok(callback):
+        return
+    number, page = map(int, callback.data.split(":")[1:])
+    path = histology_exam.theory_source_page(number, page)
+    if path is None:
+        await callback.answer("Страница конспекта не найдена", show_alert=True)
+        return
+    await callback.answer()
+    await callback.message.answer_photo(
+        FSInputFile(path), caption=f"Гистология · вопрос №{number} · стр. {page} исходного конспекта",
     )
 
 

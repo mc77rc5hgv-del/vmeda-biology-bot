@@ -124,6 +124,16 @@ def get_histology_theory_answer(number: int, user_id: int = Depends(get_current_
     return question
 
 
+@router.get("/histology/exam/theory/{number}/source/{page}")
+def get_histology_theory_source(number: int, page: int, user_id: int = Depends(get_current_user_id),
+                                tb=Depends(get_fresh_bot_module)):
+    _check_histology_access(tb, user_id)
+    path = histology_exam.theory_source_page(number, page)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Страница конспекта не найдена")
+    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/histology/exam/theory/{number}/media/{index}")
 def get_histology_theory_image(number: int, index: int, user_id: int = Depends(get_current_user_id),
                                tb=Depends(get_fresh_bot_module)):
