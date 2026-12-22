@@ -134,8 +134,10 @@ async def main():
     exam = b.drafts[ADMIN]
     shortcuts = [[button.callback_data for button in row] for row in exam.reply_markup.inline_keyboard]
     assert shortcuts[:4] == [[f'announce_offer:{tier}'] for tier in study.OFFER_TIER_IDS]
-    assert exam.reply_markup.inline_keyboard[4][0].url == 'https://t.me/vmeda_examen_bot'
-    assert exam.reply_markup.inline_keyboard[5][0].web_app.url == 'https://example.com/app'
+    assert shortcuts[4] == ['announce_offer:28']
+    assert exam.reply_markup.inline_keyboard[4][0].style == 'danger'
+    assert exam.reply_markup.inline_keyboard[5][0].url == 'https://t.me/vmeda_examen_bot'
+    assert exam.reply_markup.inline_keyboard[6][0].web_app.url == 'https://example.com/app'
     assert exam.reply_markup.inline_keyboard[2][0].style == 'primary'
     assert exam.reply_markup.inline_keyboard[3][0].style == 'success'
     assert exam.media[0].caption == study.winter_session_text() and exam.text == ''

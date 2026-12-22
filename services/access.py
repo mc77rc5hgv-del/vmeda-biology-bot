@@ -160,6 +160,7 @@ LEGACY_PAID_AI_MONTHLY_BONUS = 60
 ANATOMY_TEST_TIER_ID = 31
 ANATOMY_HISTOLOGY_TIER_ID = 32
 WINTER_TIER_ID = 24
+ACADEMY_TIER_ID = 28
 ANATOMY_TEST_SUBJECT = "anatomy_tests"
 BIOCHEMISTRY_CREDIT_TIER_IDS = frozenset({3, 4, 9, 10, 11, WINTER_TIER_ID, 26, 27, 28, 29, 30})
 BIOCHEMISTRY_CREDIT_SUMMARY = "Биохимия к зачёту — вопросы по темам, ответы и схемы"
@@ -620,7 +621,7 @@ SUBSCRIPTION_TIERS = {
             "VMedA AI (решение заданий по фото) — 375 запросов в месяц",
         ],
     },
-    28: {
+    ACADEMY_TIER_ID: {
         "title": "Вся академия",
         "short": "вся академия",
         "emoji": "💎",

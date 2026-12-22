@@ -4372,7 +4372,9 @@ async def cb_sub_tier(callback: CallbackQuery):
     source, raw_tier = callback.data.split(":")
     tier_id = int(raw_tier)
     from_announcement = source == "announce_offer"
-    if tier_id not in SUBSCRIPTION_TIERS or (from_announcement and tier_id not in SECOND_YEAR_WINTER_TIER_IDS):
+    if tier_id not in SUBSCRIPTION_TIERS or (
+        from_announcement and tier_id not in (*SECOND_YEAR_WINTER_TIER_IDS, access.ACADEMY_TIER_ID)
+    ):
         await callback.answer("Тариф не найден", show_alert=True)
         return
     await callback.answer()
