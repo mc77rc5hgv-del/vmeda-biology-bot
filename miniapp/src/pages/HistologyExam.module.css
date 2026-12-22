@@ -226,6 +226,27 @@
   text-decoration: none;
 }
 .studyAnswer { padding: 18px; }
+.theoryHint { color: var(--ink-secondary); line-height: 1.45; }
+.sourcePages { margin: 14px 0; display: grid; gap: 12px; min-width: 0; }
+.sourcePages > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+}
+.sourcePages span { margin-right: 4px; }
+.sourcePages button[aria-pressed] {
+  min-height: 44px;
+  padding: 0 11px;
+  color: var(--histo);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-icon);
+  background: var(--surface-elevated);
+  font-weight: var(--weight-semibold);
+}
+.sourcePages button[aria-pressed="true"] { background: var(--histo); color: white; }
 .theoryFigure { margin: 18px 0; min-width: 0; }
 .theoryFigure figcaption { margin-top: 8px; text-align: center; color: var(--ink-secondary); line-height: 1.4; }
 .studyAnswer h1, .studyAnswer h2 { font-size: var(--text-xl); line-height: 1.35; overflow-wrap: anywhere; }
