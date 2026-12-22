@@ -82,7 +82,11 @@ def theory_sections() -> list[dict]:
             if match is None:
                 raise ValueError(f"Некорректный заголовок вопроса: {heading}")
             number = int(match[1])
-            answer = re.sub(r"^<!-- PDF \d+-\d+ -->\s*", "", answer)
+            source = re.match(r"^<!-- PDF (\d+)-(\d+) -->\s*", answer)
+            if not source or not 1 <= int(source[1]) <= int(source[2]) <= 82:
+                raise ValueError(f"Некорректные страницы конспекта для вопроса №{number}")
+            source_pages = list(range(int(source[1]), int(source[2]) + 1))
+            answer = answer[source.end():]
             paragraphs = []
             for paragraph in re.split(r"\n\s*\n", answer.strip()):
                 image = re.fullmatch(r"!\[(.+)\]\(images/histology_theory/(p\d+-\d+\.(?:jpg|png))\)", paragraph)
@@ -93,7 +97,8 @@ def theory_sections() -> list[dict]:
                     paragraphs.append({"label": label, "text": body.strip()})
                 else:
                     paragraphs.append({"label": "", "text": paragraph})
-            questions.append({"number": number, "title": match[2], "paragraphs": paragraphs})
+            questions.append({"number": number, "title": match[2], "paragraphs": paragraphs,
+                              "source_pages": source_pages})
         sections.append({"id": questions[0]["number"], "title": section_title, "questions": questions})
     return sections
 
@@ -107,6 +112,14 @@ def theory_catalog() -> list[dict]:
         }
         for section in theory_sections()
     ]
+
+
+def theory_source_page(number: int, page: int) -> Path | None:
+    question = theory_questions().get(number)
+    if question is None or page not in question["source_pages"]:
+        return None
+    path = ROOT / "images" / "histology_theory" / "pages" / f"{page:02}.jpg"
+    return path if path.is_file() else None
 
 
 def theory_image(number: int, index: int) -> Path | None:

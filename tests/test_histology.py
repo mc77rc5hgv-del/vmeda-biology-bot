@@ -196,6 +196,7 @@ async def main():
     questions = histology.histology_exam.theory_questions()
     assert list(questions) == list(range(1, 98))
     pictures = set()
+    sources = set()
     for section in histology.histology_exam.theory_catalog():
         for row in section["questions"]:
             n = row["number"]
@@ -210,8 +211,19 @@ async def main():
                 rendered.append(unescape(body))
                 buttons = [b.callback_data for line in keyboard.inline_keyboard for b in line]
                 assert buttons[-1] == f"histology_theory:{section['id']}"
+                assert [b for b in buttons if b.startswith("histology_theory_source:")] == [
+                    f"histology_theory_source:{n}:{p}" for p in question["source_pages"]
+                ]
                 for data in buttons:
                     assert len(data.encode()) <= 64
+                    if data.startswith("histology_theory_source:"):
+                        source = FakeCB(data)
+                        await histology.cb_histology_theory_source(source)
+                        file, caption, _ = source.message.photos[0]
+                        page_number = int(data.split(":")[-1])
+                        assert file.path.name == f"{page_number:02}.jpg" and file.path.is_file()
+                        assert f"№{n} · стр. {page_number} " in caption
+                        sources.add(page_number)
                     if data.startswith("histology_theory_pic:"):
                         picture = FakeCB(data)
                         await histology.cb_histology_theory_image(picture)
@@ -221,13 +233,21 @@ async def main():
             for paragraph in question["paragraphs"]:
                 assert any(paragraph["text"] in body for body in rendered)
     assert len(pictures) == 44
+    assert sources == set(range(1, 83))
+    assert questions[8]["source_pages"] == questions[9]["source_pages"] == [5, 6]
+    assert questions[92]["source_pages"] == [73, 74, 75]
+    assert histology.histology_exam.theory_source_page(1, 82) is None
+    assert histology.histology_exam.theory_source_page(98, 1) is None
     assert questions[92]["paragraphs"][0]["label"] == "Оплодотворение"
     assert sum("image" in p for p in questions[82]["paragraphs"]) == 2
     with patch.object(histology, "can_visit", return_value=False):
         locked = FakeCB("histology_theory_pic:92:3")
         await histology.cb_histology_theory_image(locked)
         assert not locked.message.photos and locked.message.edits
-    print("97 histology answers and 44 illustrations: OK")
+        locked = FakeCB("histology_theory_source:92:74")
+        await histology.cb_histology_theory_source(locked)
+        assert not locked.message.photos and locked.message.edits
+    print("97 histology answers, 82 source pages and 44 illustrations: OK")
 
     # An existing button should still open the same topic after renumbering.
     theory = FakeCB("histology_theory_q:100:98")

@@ -72,6 +72,15 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
             page.get_by_role('button', name='Показать ответ').wait_for()
             after = client.get(gateway_url+'/api/v1/histology/exam/stats', headers=headers).json()['attempts']
             assert after == before + 1, (before, after)
+            page.goto(base + '/#/histology/exam/theory/92')
+            for source_page in (74, 75):
+                page.get_by_role('button', name=f'Страница {source_page} конспекта').click()
+                original = page.get_by_alt_text(f'Исходный конспект · вопрос №92 · страница {source_page}')
+                original.wait_for()
+                original.evaluate('image => image.decode()')
+                assert original.evaluate('image => image.naturalWidth') > 1000
+            page.get_by_role('button', name='Страница 75 конспекта').click()
+            original.wait_for(state='detached')
             page.goto(base + '/#/tests/anatomy')
             page.get_by_role('button', name=re.compile(r'Решено 1 из \d+ · продолжить с вопроса 2\b')).click()
             page.get_by_role('radio').first.click()
@@ -86,6 +95,7 @@ def run_browser_smoke(gateway_url, init_data, client, headers):
     finally:
         server.shutdown()
         server.server_close()
-    return {'browser_histology_duplicate_click': True, 'browser_anatomy_resume': True,
+    return {'browser_histology_duplicate_click': True, 'browser_histology_source_pages': True,
+            'browser_anatomy_resume': True,
             'browser_login_recovers_after_502': True, 'browser_recovers_after_15_second_handoff': True,
             'browser_runtime_errors': []}

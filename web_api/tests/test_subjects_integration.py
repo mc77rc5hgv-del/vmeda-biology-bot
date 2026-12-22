@@ -1446,6 +1446,15 @@ def test_histology_written_exam_exposes_theory_and_checks_test_answers():
     assert detail["title"] == rows[46]["title"]
     assert any("энтодермы передней кишки" in paragraph["text"] for paragraph in detail["paragraphs"])
     assert client.get(f"{exam}/theory/98", headers=headers).status_code == 404
+    assert detail["source_pages"] == [35]
+    source = f"{exam}/theory/92/source"
+    assert client.get(f"{source}/74").status_code == 401
+    assert client.get(f"{source}/76", headers=headers).status_code == 404
+    for page in [73, 74, 75]:
+        original = client.get(f"{source}/{page}", headers=headers)
+        assert original.status_code == 200 and original.headers["content-type"] == "image/jpeg"
+        assert "no-store" in original.headers["cache-control"]
+        assert original.content.startswith(b"\xff\xd8")
 
     notes = client.get(f"{exam}/theory/92", headers=headers).json()["paragraphs"]
     images = [i for i, p in enumerate(notes) if p.get("image")]
