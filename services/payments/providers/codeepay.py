@@ -92,7 +92,8 @@ class CodeePayProvider:
         metadata = {'vmeda_order': order.order_id, 'vmeda_proof': order.idempotency_key}
         if self.notification_url:
             metadata['notification_url'] = self.notification_url
-        descriptions = {'badge': 'VMEDA: медицинские бейджики', 'manual': 'VMEDA: оплата счёта'}
+        descriptions = {'badge': 'VMEDA: медицинские бейджики', 'manual': 'VMEDA: оплата счёта',
+                        'gift': f'VMEDA: подарочная подписка {order.tier_id}'}
         data = await self._post('/initiate_payment', {'method_slug': 'sbp', 'amount': order.amount_minor / 100,
                  'description': descriptions.get(order.kind, f'VMEDA: подписка {order.tier_id}'), 'shop_name': 'VMEDA',
                  'metadata': metadata})

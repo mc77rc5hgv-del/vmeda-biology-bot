@@ -95,7 +95,9 @@ class BillingRuntime:
 
     async def _checkout(self, user_id, tier_id, subject, request_key, source, expected_price=None):
         from web_api.subscriptions import purchase_reason, validate_tier
-        kind = {'bot_badge': 'badge', 'web_manual': 'manual'}.get(source, 'subscription')
+        from . import gifts
+
+        kind = {'bot_badge': 'badge', 'web_manual': 'manual', gifts.SOURCE: 'gift'}.get(source, 'subscription')
         # Reserve durably under the lock; never hold a global lock across provider I/O.
         async with self._create_lock:
             existing = self.ledger.existing(user_id, request_key)
@@ -124,6 +126,10 @@ class BillingRuntime:
             elif kind == 'badge':
                 from .badges import checkout_quote
                 price = checkout_quote(self.tb, user_id, subject)['total_rub']
+            elif kind == 'gift':
+                gift = gifts.codeepay_order(self.tb, request_key, user_id, tier_id, subject)
+                gifts.check_offer(self.tb, user_id, gift['recipient_id'], tier_id, subject)
+                price = gift['amount']
             else:
                 validate_tier(self.tb, tier_id, subject)
                 reason = purchase_reason(self.tb, user_id, tier_id, subject)
@@ -138,7 +144,7 @@ class BillingRuntime:
                 raise ValueError('Цена изменилась. Обнови тарифы перед оплатой.')
             for previous in self.ledger.history(user_id, limit=50):
                 previous_url = self.checkout_url(previous)
-                if (kind != 'manual' and previous.get('kind', 'subscription') == kind and previous['state'] == 'pending'
+                if (kind not in ('manual', 'gift') and previous.get('kind', 'subscription') == kind and previous['state'] == 'pending'
                         and previous['tier_id'] == tier_id and previous['subject'] == subject
                         and previous['amount_minor'] == price * 100 and previous['created'] > time.time() - 900 and previous_url):
                     return {**previous, 'url': previous_url}
@@ -257,6 +263,10 @@ class BillingRuntime:
             from .badges import settle_badge
             await settle_badge(self, row, payment, resolution={'actor': actor, 'action': action, 'note': note.strip(), 'at': time.time()})
             return self.ledger.get(order_id)
+        if action == 'apply_review' and row.get('kind') == 'gift':
+            from .gifts import apply_codeepay_review
+            await apply_codeepay_review(self, row, actor, note.strip())
+            return self.ledger.get(order_id)
         if action in ('apply_review', 'keep_existing'):
             if not row['provider_id']:
                 raise ValueError('Сначала сверь счёт провайдера')
@@ -324,6 +334,10 @@ class BillingRuntime:
             self._checking.discard(row['id'])
 
     async def settle(self, row, payment):
+        if row.get('kind') == 'gift':
+            from .gifts import settle_codeepay
+            await settle_codeepay(self, row, payment)
+            return
         if row.get('kind') == 'manual':
             async with self._lock:
                 row = self.ledger.get(row['id'])

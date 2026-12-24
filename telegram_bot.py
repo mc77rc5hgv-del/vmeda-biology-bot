@@ -43,7 +43,7 @@ from ai.router import AIRefusalError
 from ai.service import solve as solve_ai_request
 from ai.task import TaskRepresentation
 from ai.vision import resize_image as resize_image_for_ai
-from handlers import rollcall_contest
+from handlers import rollcall_contest, subscription_gifts
 from repositories import knowledge
 from services.account_blocks import AccountDeliveryBlocked, BLOCKED_MESSAGE, is_blocked
 from services.rollcall_contest import is_configured as rollcall_contest_configured
@@ -1094,7 +1094,7 @@ async def referral_gate_middleware(handler, event: Update, data):
         return await handler(event, data)
 
     # поддержку автора (пожертвования) не блокируем никому, даже без рефералов
-    if event.message and event.message.successful_payment:
+    if event.message and (event.message.successful_payment or subscription_gifts.is_gift_reply(event.message)):
         return await handler(event, data)
     if user.id in DONATION_PENDING:
         return await handler(event, data)
@@ -2835,6 +2835,16 @@ def _rollcall_payload(text: str | None) -> str | None:
         return parts[1]
     return None
 
+@dp.message(subscription_gifts.is_gift_reply)
+async def handle_subscription_gift_reply(message: Message):
+    await subscription_gifts.text_reply(sys.modules[__name__], message)
+
+
+@dp.callback_query(F.data.startswith("gift:"))
+async def cb_subscription_gift(callback: CallbackQuery):
+    await subscription_gifts.callback(sys.modules[__name__], callback)
+
+
 @dp.message(F.chat.type == "private", ~F.successful_payment, lambda message: bool(
     message.from_user and not _rollcall_payload(message.text)
     and stats.get("badge_drafts", {}).get(str(message.from_user.id), {}).get("active")
@@ -4116,6 +4126,7 @@ def get_subscription_course_picker_keyboard():
     builder.button(text="1️⃣ Первый курс", callback_data="subscription_course:year1", style="primary")
     builder.button(text="2️⃣ Второй курс", callback_data="subscription_course:year2", style="primary")
     builder.button(text="📦 Все тарифы", callback_data="subscription_all_tiers")
+    builder.button(text="🎁 Купить другу", callback_data=subscription_gifts.START)
     builder.button(text="🏦 Мои платежи СБП", callback_data="sbp_history")
     builder.adjust(1)
     builder.row(InlineKeyboardButton(text="🔙 Назад в меню", callback_data="back_to_main"))
@@ -4505,9 +4516,13 @@ async def cb_sbp_history(callback: CallbackQuery):
     builder = InlineKeyboardBuilder()
     for row in rows:
         label = 'оплачено, подписка активирована' if row['state'] == 'applied' else 'оплачено, проверка поддержки' if row['state'] == 'review' else 'оплачено, решение согласовано' if row['state'] == 'resolved_keep' else 'счёт не создан, можно повторить' if row['state'] == 'creation_rejected' else 'создание сверено поддержкой' if row['state'] == 'creation_closed' else 'не оплачен или отменён' if row['state'] in ('failed', 'cancelled') else 'счёт требует проверки' if row['state'] == 'creation_unknown' else 'ожидает оплаты'
-        product = 'бейджики' if row.get('kind') == 'badge' else f"тариф {row['tier_id']}"
+        product = {'badge': 'бейджики', 'gift': f"подарок · тариф {row['tier_id']}"}.get(
+            row.get('kind'), f"тариф {row['tier_id']}",
+        )
         if row.get('kind') == 'badge' and row['state'] == 'applied':
             label = 'оплачено, заказ подтверждён'
+        if row.get('kind') == 'gift' and row['state'] == 'applied':
+            label = 'оплачено, подарок активирован'
         lines.append(f"\n{row['amount_minor']/100:g}₽ · {product} · {label}\n{row['id']}")
         checkout_url = service.checkout_url(row)
         if row['state'] == 'pending':
@@ -4533,7 +4548,10 @@ async def cb_check_sbp(callback: CallbackQuery):
     await callback.answer()
     try:
         row = await service.check(row)
-        success = "✅ Оплата бейджиков подтверждена." if row.get('kind') == 'badge' else "✅ Подписка активирована в боте и miniapp."
+        success = {
+            "badge": "✅ Оплата бейджиков подтверждена.",
+            "gift": "✅ Подарочная подписка активирована у друга.",
+        }.get(row.get("kind"), "✅ Подписка активирована в боте и miniapp.")
         text = success if row['state'] == 'applied' else "Оплата получена; решение по доступу через @vmeda_helper." if row['state'] in ('review', 'resolved_keep') else "Оплата ещё не подтверждена. Продолжаем проверять автоматически."
     except Exception:
         text = "Провайдер пока недоступен. Проверка продолжится автоматически; повторно оплачивать этот счёт не нужно."
@@ -4667,8 +4685,12 @@ async def cb_admin_reject_sub(callback: CallbackQuery):
 
 @dp.pre_checkout_query()
 async def handle_pre_checkout(pre_checkout_query) -> None:
+    from services.payments import gifts
     from web_api.subscriptions import BOT_PREFIX, LEGACY_PREFIX, PREFIX, pre_checkout
 
+    if (pre_checkout_query.invoice_payload or "").startswith(gifts.STARS_PREFIX):
+        await gifts.pre_checkout(sys.modules[__name__], pre_checkout_query)
+        return
     if (pre_checkout_query.invoice_payload or "").startswith((PREFIX, BOT_PREFIX, LEGACY_PREFIX)):
         await pre_checkout(sys.modules[__name__], pre_checkout_query)
         return
@@ -4692,7 +4714,11 @@ async def cmd_paysupport(message: Message):
 @dp.message(F.successful_payment)
 async def handle_successful_payment(message: Message):
     payment = message.successful_payment
+    from services.payments import gifts
     from web_api.subscriptions import BOT_PREFIX, LEGACY_PREFIX, PREFIX, successful_payment
+    if (payment.invoice_payload or "").startswith(gifts.STARS_PREFIX):
+        await gifts.successful_payment(sys.modules[__name__], message)
+        return
     if (payment.invoice_payload or "").startswith((PREFIX, BOT_PREFIX, LEGACY_PREFIX)):
         await successful_payment(sys.modules[__name__], message)
         return
