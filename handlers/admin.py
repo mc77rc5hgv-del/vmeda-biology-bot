@@ -186,6 +186,7 @@ def get_admin_announcements_keyboard(back_callback: str = "admin_panel"):
         builder.button(text="📝 Создать рассылку с кнопками", callback_data="admin_broadcast_prompt")
     builder.button(text="📊 Отчёты о рассылках", callback_data="admin_broadcast_reports")
     builder.button(text="❄️ Всё к зимней сессии · с фото", callback_data="admin_announce_exam_updates")
+    builder.button(text="🛡 Анонс MED VPN · с фото", callback_data="admin_announce_med_vpn")
     builder.button(text="🪪 Анонс медицинских бейджиков", callback_data="admin_announce_badges_confirm")
     builder.button(text="📣 Оповещение о подписке", callback_data="admin_announce_subscription_confirm")
     builder.button(text="📣 Анонс раздела поддержки", callback_data="admin_announce_support_confirm")
@@ -690,6 +691,17 @@ async def cb_admin_announce_exam_updates(callback: CallbackQuery):
         activates_subscription_sale=True,
         subscription_sale_rate=study_announcements.WINTER_SESSION_SALE_RATE,
         photo_path=study_announcements.WINTER_SESSION_IMAGE,
+    )
+
+
+@router.callback_query(F.data == "admin_announce_med_vpn")
+async def cb_admin_announce_med_vpn(callback: CallbackQuery):
+    from services import vpn_announcement
+    from services.admin_broadcast import preview_text_preset
+
+    await preview_text_preset(
+        tb, callback, vpn_announcement.text, vpn_announcement.keyboard,
+        photo_path=vpn_announcement.IMAGE,
     )
 
 
