@@ -12,6 +12,7 @@ from aiogram.methods import SendPhoto
 from aiogram.types import Message
 from services import admin_broadcast as b
 from services import study_announcements as study
+from services import vpn_announcement
 
 ADMIN = next(iter(tb.ADMIN_IDS))
 
@@ -172,6 +173,22 @@ async def main():
     await b.edit(tb, exam_cb)
     assert not b.drafts[ADMIN].exclude_subscribers
     assert tb.stats == before_preview and not b.jobs and not b.busy
+
+    vpn_action = 'admin_announce_med_vpn'
+    assert any(button.callback_data == vpn_action for row in menu.inline_keyboard for button in row)
+    exam_cb.data = vpn_action
+    await tb.admin_handlers.cb_admin_announce_med_vpn(exam_cb)
+    vpn = b.drafts[ADMIN]
+    sent_vpn = mocked.send_photo.await_args
+    assert sent_vpn.args[0] == ADMIN
+    assert sent_vpn.args[1].path == vpn_announcement.IMAGE
+    assert vpn.media[0].caption.startswith('<b>Заработай на самом стабильном VPN сервисе</b>')
+    assert '10%' in vpn.media[0].caption and not vpn.activates_subscription_sale
+    assert [(row[0].text, row[0].url) for row in vpn.reply_markup.inline_keyboard] == [
+        ('Пользоваться VPN', 'https://t.me/Medical_vpn_bot?start=plans'),
+        ('Заработать на VPN', 'https://t.me/Medical_vpn_bot?start=plans'),
+    ]
+    assert not b.jobs and not b.busy
 
     # Each text template enters the same editor with its own public navigation.
     for key in ('support', 'subscription', 'anatomy', 'anatomy_exam', 'anatomy_latin', 'ai', 'rollcall'):
