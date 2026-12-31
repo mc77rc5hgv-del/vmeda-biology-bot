@@ -58,6 +58,8 @@ def report_text(day: date, rows: list[dict], tier_titles: dict[int, str] | None 
             product = 'ручной счёт' + (f' · {escape(reference)}' if reference else '')
         else:
             product = escape(tier_titles.get(row['tier_id'], f"тариф {row['tier_id']}"))
+            if kind == 'gift':
+                product = 'подарок · ' + product
         buyer = '@' + escape(row['username']) if row.get('username') else str(row['user_id'])
         lines.append(f'{number}. {at} · <b>{rubles(row["amount_minor"])} ₽</b> · {product} · {buyer}')
     if not rows:
