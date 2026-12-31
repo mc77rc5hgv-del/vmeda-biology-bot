@@ -39,8 +39,13 @@ export function SubscriptionsPage() {
   const lock = useRef(false);
   const sbpRequests = useRef(new Map<string, string>());
   const client = useQueryClient();
-  const catalog = useQuery({queryKey: ["subscriptions", "catalog", userId], queryFn: fetchSubscriptionCatalog,
-    enabled: authenticated, refetchInterval: query => query.state.data?.sale_until ? 15000 : false});
+  const catalog = useQuery({
+    queryKey: ["subscriptions", "catalog", userId],
+    queryFn: fetchSubscriptionCatalog,
+    enabled: authenticated,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: "always",
+  });
   const history = useQuery({queryKey: ["subscriptions", "history", userId], queryFn: fetchBillingHistory, enabled: authenticated, refetchInterval: pending ? 15000 : false});
   const receipt = useQuery({queryKey: ["subscriptions", "payment", userId, pending], queryFn: () => fetchSubscriptionPayment(pending!), enabled: authenticated && Boolean(pending), refetchInterval: query => query.state.data?.status === "processing" || !query.state.data ? (pending?.startsWith("sbp_") ? 5000 : 2000) : false, retry: 2});
   useEffect(() => {
