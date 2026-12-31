@@ -30,6 +30,7 @@ class Draft:
     activates_subscription_sale: bool = False
     subscription_sale_rate: float | None = None
     exclude_subscribers: bool = False
+    subscription_sale_hours: int = 24
 
 
 drafts: dict[int, Draft] = {}
@@ -154,6 +155,7 @@ def pack_draft(draft):
         'activates_subscription_sale': draft.activates_subscription_sale,
         'subscription_sale_rate': draft.subscription_sale_rate,
         'exclude_subscribers': draft.exclude_subscribers,
+        'subscription_sale_hours': draft.subscription_sale_hours,
     }, ensure_ascii=False)
 
 
@@ -164,7 +166,8 @@ def unpack_draft(token, data):
     markup = InlineKeyboardMarkup.model_validate(data['reply_markup']) if data['reply_markup'] else None
     return Draft(token, data['text'], media, markup, data['allow_payment_admin'],
                  data.get('activates_subscription_sale', False), data.get('subscription_sale_rate'),
-                 exclude_subscribers=data.get('exclude_subscribers', False))
+                 exclude_subscribers=data.get('exclude_subscribers', False),
+                 subscription_sale_hours=data.get('subscription_sale_hours', 24))
 
 
 async def preview(tb, message, messages, override=None):
@@ -217,7 +220,7 @@ def preview_controls(tb, admin_id, draft):
 
 
 async def preview_text_preset(tb, callback, text, keyboard, *, activates_subscription_sale=False,
-                              subscription_sale_rate=None, photo_path=None):
+                              subscription_sale_rate=None, subscription_sale_hours=24, photo_path=None):
     user_id = callback.from_user.id
     if not (tb.is_admin(user_id) or tb.is_payment_admin(user_id)):
         await callback.answer('Нет доступа', show_alert=True)
@@ -240,7 +243,7 @@ async def preview_text_preset(tb, callback, text, keyboard, *, activates_subscri
         media = []
     draft = Draft(secrets.token_hex(8), body, media, reply_markup=keyboard(), allow_payment_admin=True,
                   activates_subscription_sale=activates_subscription_sale,
-                  subscription_sale_rate=subscription_sale_rate)
+                  subscription_sale_rate=subscription_sale_rate, subscription_sale_hours=subscription_sale_hours)
     await preview_preset(tb, callback.message, draft, user_id)
 
 
@@ -645,7 +648,7 @@ async def confirm(tb, callback):
         if draft.activates_subscription_sale:
             previous = tb.stats.get('subscription_sale_until')
             previous_rate = tb.stats.get('subscription_sale_rate')
-            tb.stats['subscription_sale_until'] = time.time() + 24 * 60 * 60
+            tb.stats['subscription_sale_until'] = time.time() + draft.subscription_sale_hours * 60 * 60
             tb.stats['subscription_sale_rate'] = draft.subscription_sale_rate or 0.10
             try:
                 await asyncio.wrap_future(tb.save_stats())

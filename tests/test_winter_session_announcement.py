@@ -74,10 +74,10 @@ async def main():
     assert len(tickets) == 22
     assert sum(ticket["status"] == "confirmed" for ticket in tickets) == 17
     assert "22 билета" in text and "5 прошлогодних" in text
-    assert text.startswith('🚨 <b>Экзаменационный тест по анатомии стартует завтра!</b>')
+    assert text.startswith('❄️ <b>Всё к зимней сессии уже готово</b>')
     assert '100 случайных вопросов' in text and '12 разделов' in text
-    assert all(subject in text for subject in ('Гистология', 'Биохимия', 'Физиология'))
-    assert '<b>−10% на все тарифы · только 24 часа</b>' in text
+    assert all(subject in text for subject in ('Химия', 'Анатомия', 'Гистология', 'Биохимия', 'Физиология', 'Биология', 'Физика'))
+    assert '<b>Новогодняя скидка −27% на все подписки · 48 часов</b>' in text
     assert '25%' not in text and 'Суббот' not in text
     assert admin_broadcast.visible_length(text) <= 1024
     assert study_announcements.WINTER_SESSION_IMAGE.is_file()
@@ -102,7 +102,8 @@ async def main():
          patch.object(admin_broadcast, "preview_preset", AsyncMock()) as preview:
         await admin.cb_admin_announce_exam_updates(callback)
     draft = preview.await_args.args[2]
-    assert draft.activates_subscription_sale and draft.subscription_sale_rate == 0.10
+    assert draft.activates_subscription_sale and draft.subscription_sale_rate == 0.27
+    assert draft.subscription_sale_hours == 48
     assert not tb.access.subscription_sale_active()
     photo, = draft.media
     assert photo.media.path == study_announcements.WINTER_SESSION_IMAGE
@@ -110,7 +111,7 @@ async def main():
     assert photo.caption == text and photo.parse_mode == 'HTML' and not draft.text
     draft.media[0] = photo.model_copy(update={'media': 'preview-file-id'})
     draft = admin_broadcast.unpack_draft(draft.token, admin_broadcast.pack_draft(draft))
-    assert draft.subscription_sale_rate == 0.10
+    assert draft.subscription_sale_rate == 0.27 and draft.subscription_sale_hours == 48
     stages = list(admin_broadcast.delivery_stages(SimpleNamespace(send_photo=object()), 123, draft))
     assert len(stages) == 1
     assert stages[0][2]["reply_markup"] == markup
@@ -135,12 +136,12 @@ async def main():
             await admin_broadcast.confirm(tb, callback)
             await asyncio.gather(*admin_broadcast.jobs)
         assert tb.access.subscription_sale_active()
-        assert tb.access.subscription_sale_rate() == 0.10
+        assert tb.access.subscription_sale_rate() == 0.27
         until = tb.access.subscription_sale_until()
-        assert 86390 < until - tb.time.time() <= 86400
+        assert 172790 < until - tb.time.time() <= 172800
         for tier_id, regular in tb.ACTIVE_SUBSCRIPTION_TIERS.items():
-            assert tb.access.subscription_price(admin_id, tier_id, 'rubles') == round(regular['price_rub'] * .90)
-            assert tb.access.subscription_price(admin_id, tier_id, 'stars') == round(regular['price_stars'] * .90)
+            assert tb.access.subscription_price(admin_id, tier_id, 'rubles') == round(regular['price_rub'] * .73)
+            assert tb.access.subscription_price(admin_id, tier_id, 'stars') == round(regular['price_stars'] * .73)
         with patch('services.access.time.time', return_value=until):
             assert not tb.access.subscription_sale_active()
     finally:
